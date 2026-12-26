@@ -1,0 +1,106 @@
+# @module eacp.geometry
+# Short constructors for points, rectangles and colours, and a way to lay out a
+# component by cutting pieces off a rectangle.
+
+import eacp.types { EacpColor, EacpPoint, EacpRect }
+
+export function point(x: f32, y: f32) -> EacpPoint {
+    return EacpPoint { x: x, y: y }
+}
+
+export function rect(x: f32, y: f32, w: f32, h: f32) -> EacpRect {
+    return EacpRect { x: x, y: y, w: w, h: h }
+}
+
+export function rgb(r: f32, g: f32, b: f32) -> EacpColor {
+    return EacpColor { r: r, g: g, b: b, a: 1.0 }
+}
+
+export function rgba(r: f32, g: f32, b: f32, a: f32) -> EacpColor {
+    return EacpColor { r: r, g: g, b: b, a: a }
+}
+
+# A colour from 0xRRGGBB.
+export function hex(value: i32) -> EacpColor {
+    let r: i32 = (value / 65536) % 256
+    let g: i32 = (value / 256) % 256
+    let b: i32 = value % 256
+    return rgb((r as f32) / 255.0, (g as f32) / 255.0, (b as f32) / 255.0)
+}
+
+export function with_alpha(colour: EacpColor, alpha: f32) -> EacpColor {
+    return rgba(colour.r, colour.g, colour.b, alpha)
+}
+
+function at_least_zero(value: f32) -> f32 {
+    if value < 0.0 {
+        return 0.0
+    }
+    return value
+}
+
+function at_most(value: f32, limit: f32) -> f32 {
+    if value > limit {
+        return limit
+    }
+    return value
+}
+
+# The rectangle moved in by `amount` on every side.
+export function inset(area: EacpRect, amount: f32) -> EacpRect {
+    return rect(area.x + amount, area.y + amount, at_least_zero(area.w - amount * 2.0), at_least_zero(area.h - amount * 2.0))
+}
+
+export function centre(area: EacpRect) -> EacpPoint {
+    return point(area.x + area.w * 0.5, area.y + area.h * 0.5)
+}
+
+# A `w` by `h` rectangle in the middle of `area`.
+export function centred(area: EacpRect, w: f32, h: f32) -> EacpRect {
+    return rect(area.x + (area.w - w) * 0.5, area.y + (area.h - h) * 0.5, w, h)
+}
+
+export function contains(area: EacpRect, p: EacpPoint) -> bool {
+    return p.x >= area.x and p.y >= area.y and p.x < area.x + area.w and p.y < area.y + area.h
+}
+
+# The cut functions return a piece of `area` and shrink `area` to what is left.
+export function cut_top(area: ptr<EacpRect>, amount: f32) -> EacpRect {
+    let size: f32 = at_most(at_least_zero(amount), area.h)
+    let piece: EacpRect = rect(area.x, area.y, area.w, size)
+    area.y = area.y + size
+    area.h = area.h - size
+    return piece
+}
+
+export function cut_bottom(area: ptr<EacpRect>, amount: f32) -> EacpRect {
+    let size: f32 = at_most(at_least_zero(amount), area.h)
+    area.h = area.h - size
+    return rect(area.x, area.y + area.h, area.w, size)
+}
+
+export function cut_left(area: ptr<EacpRect>, amount: f32) -> EacpRect {
+    let size: f32 = at_most(at_least_zero(amount), area.w)
+    let piece: EacpRect = rect(area.x, area.y, size, area.h)
+    area.x = area.x + size
+    area.w = area.w - size
+    return piece
+}
+
+export function cut_right(area: ptr<EacpRect>, amount: f32) -> EacpRect {
+    let size: f32 = at_most(at_least_zero(amount), area.w)
+    area.w = area.w - size
+    return rect(area.x + area.w, area.y, size, area.h)
+}
+
+# Column `index` of `count` equal ones with `gap` between them.
+export function column(area: EacpRect, index: i32, count: i32, gap: f32) -> EacpRect {
+    let width: f32 = (area.w - gap * ((count - 1) as f32)) / (count as f32)
+    return rect(area.x + (width + gap) * (index as f32), area.y, width, area.h)
+}
+
+# Row `index` of `count` equal ones with `gap` between them.
+export function row(area: EacpRect, index: i32, count: i32, gap: f32) -> EacpRect {
+    let height: f32 = (area.h - gap * ((count - 1) as f32)) / (count as f32)
+    return rect(area.x, area.y + (height + gap) * (index as f32), area.w, height)
+}

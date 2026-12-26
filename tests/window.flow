@@ -1,0 +1,73 @@
+# Windows that stay off the screen, and what they report.
+import eacp.app { clear_error, last_error, pump_events, text_equals }
+import eacp.component { component_new, component_set_bounds }
+import eacp.geometry { point, rect }
+import eacp.menu { menu_add_checkable, menu_bar_add, menu_bar_component, menu_bar_free, menu_bar_new, menu_count, menu_free, menu_new }
+import eacp.types { EACP_KEY_K, EacpComponent, EacpHost, EacpMenu, EacpMenuBar, EacpPoint, EacpWindow }
+import eacp.window { host_free, host_new, window_host, window_is_full_screen, window_is_key_down, window_new, window_on_close, window_on_moved, window_on_resize, window_options, window_position, window_set_position, window_set_size, window_size }
+import tests._ui { click }
+
+struct Told {
+    w: i32,
+    h: i32,
+    closed: i32,
+    x: f32
+}
+
+let mut told: Told = Told { w: 0, h: 0, closed: 0, x: -1.0 }
+let mut window: ptr<EacpWindow> = null
+
+function on_resize(w: i32, h: i32) -> void {
+    told.w = w
+    told.h = h
+}
+
+function on_moved(at: EacpPoint) -> void {
+    told.x = at.x
+}
+
+function on_close() -> void {
+    told.closed = told.closed + 1
+}
+
+function yes() -> bool {
+    return true
+}
+
+test "a window reports its size and position" {
+    let w: ptr<EacpWindow> = window_new(window_options("A", 300, 200), component_new())
+    window_on_resize(w, on_resize)
+    window_on_moved(w, on_moved)
+    window_on_close(w, on_close)
+    expect window_size(w).x == 300.0 and window_size(w).y == 200.0
+    expect window_host(w) != null
+    window_set_size(w, point(420.0, 260.0))
+    pump_events(30)
+    expect told.w == 420 and told.h == 260
+    window_set_position(w, point(80.0, 90.0))
+    pump_events(30)
+    expect told.x == 80.0
+    expect window_position(w).x == 80.0
+    expect told.closed == 0
+    expect !window_is_full_screen(w)
+    expect !window_is_key_down(w, EACP_KEY_K)
+}
+
+test "a menu bar draws as a component and ticks its items" {
+    let menu: ptr<EacpMenu> = menu_new("View")
+    menu_add_checkable(menu, "Grid", yes, on_close)
+    expect menu_count(menu) == 1
+    let bar: ptr<EacpMenuBar> = menu_bar_new()
+    menu_bar_add(bar, menu)
+    let strip: ptr<EacpComponent> = menu_bar_component(bar)
+    expect strip != null
+    component_set_bounds(strip, rect(0.0, 0.0, 300.0, 24.0))
+    let host: ptr<EacpHost> = host_new(strip, 300.0, 24.0)
+    click(host, 20.0, 12.0)
+    host_free(host)
+    menu_bar_free(bar)
+    menu_free(menu)
+    clear_error()
+    menu_count(menu)
+    expect !text_equals(last_error(), "")
+}

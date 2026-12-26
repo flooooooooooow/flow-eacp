@@ -1,0 +1,125 @@
+import eacp.types { EacpBuffer, EacpColor, EacpCommands, EacpComponent, EacpComputePass, EacpFrame, EacpHost, EacpPipeline, EacpRenderPass, EacpShader, EacpTexture }
+import eacp.app { clear_error, last_error, live_handles, text_equals }
+import eacp.component { component_set_bounds }
+import eacp.geometry { rect, rgb }
+import eacp.gpu { EACP_BUFFER_STORAGE, EACP_TEXTURE_RGBA8, commands_begin_compute, commands_free, commands_new, commands_run, compute_dispatch, compute_end, compute_set_input, compute_set_output, compute_set_pipeline, compute_set_uniforms, frame_begin_pass, gpu_buffer_new, gpu_buffer_read, gpu_buffer_size, gpu_buffer_update, gpu_component_new, gpu_compute_pipeline_new, gpu_is_available, gpu_kernel_new, gpu_pipeline_is_valid, gpu_pipeline_new, gpu_pipeline_options, gpu_shader_error, gpu_shader_is_valid, gpu_shader_new, gpu_texture_new, gpu_texture_read, pass_end }
+import eacp.window { host_new }
+import demos.triangle { triangle_new }
+import tests._ui { colour_at, same_colour }
+
+const DOUBLER: string = "
+#include <metal_stdlib>
+using namespace metal;
+struct Params { uint count; float scale; };
+kernel void computeMain(device const float* source [[buffer(0)]],
+                        device float* result [[buffer(1)]],
+                        constant Params& params [[buffer(16)]],
+                        uint i [[thread_position_in_grid]])
+{
+    if (i < params.count)
+        result[i] = source[i] * params.scale;
+}
+"
+
+struct Params {
+    count: i32,
+    scale: f32
+}
+
+let mut kept: ptr<EacpRenderPass> = null
+
+function shown(root: ptr<EacpComponent>) -> ptr<EacpHost> {
+    let host: ptr<EacpHost> = host_new(root, 100.0, 100.0)
+    component_set_bounds(root, rect(0.0, 0.0, 100.0, 100.0))
+    return host
+}
+
+function clear_red(frame: ptr<EacpFrame>) -> void {
+    kept = frame_begin_pass(frame, rgb(1.0, 0.0, 0.0))
+}
+
+test "a triangle reaches the pixels" {
+    expect gpu_is_available()
+    let triangle: ptr<EacpComponent> = triangle_new(false)
+    expect triangle != null
+    let host: ptr<EacpHost> = shown(triangle)
+    let middle: EacpColor = colour_at(host, 50, 50)
+    let corner: EacpColor = colour_at(host, 4, 4)
+    let top: EacpColor = colour_at(host, 50, 20)
+    expect middle.r + middle.g + middle.b > 1.2
+    expect corner.r + corner.g + corner.b < 0.3
+    expect top.r > top.b + 0.3
+}
+
+test "a pass left open is ended with its frame" {
+    let component: ptr<EacpComponent> = gpu_component_new(clear_red)
+    let host: ptr<EacpHost> = shown(component)
+    let before: i32 = live_handles()
+    expect same_colour(colour_at(host, 50, 50), rgb(1.0, 0.0, 0.0))
+    expect live_handles() == before
+    clear_error()
+    pass_end(kept)
+    expect !text_equals(last_error(), "")
+}
+
+test "a kernel reads, computes and hands back" {
+    let kernel: ptr<EacpShader> = gpu_kernel_new(DOUBLER, "", "", "", "computeMain", 64, 1, 1)
+    expect gpu_shader_is_valid(kernel)
+    let pipeline: ptr<EacpPipeline> = gpu_compute_pipeline_new(kernel)
+    expect gpu_pipeline_is_valid(pipeline)
+
+    let mut input: array<f32, 100> = [0.0; 100]
+    let mut output: array<f32, 100> = [-1.0; 100]
+    for i in 0 to 100 {
+        input[i] = i as f32
+        output[i] = -1.0
+    }
+    let source: ptr<EacpBuffer> = gpu_buffer_new(&input[0] as ptr<void>, 400, EACP_BUFFER_STORAGE)
+    let result: ptr<EacpBuffer> = gpu_buffer_new(&output[0] as ptr<void>, 400, EACP_BUFFER_STORAGE)
+    let mut params: Params = Params { count: 90, scale: 2.5 }
+
+    let commands: ptr<EacpCommands> = commands_new()
+    let pass: ptr<EacpComputePass> = commands_begin_compute(commands)
+    compute_set_pipeline(pass, pipeline)
+    compute_set_input(pass, source, 0)
+    compute_set_output(pass, result, 1)
+    compute_set_uniforms(pass, &params as ptr<void>, 8, 0)
+    compute_dispatch(pass, 90)
+    compute_end(pass)
+    commands_run(commands)
+    commands_free(commands)
+
+    gpu_buffer_read(result, &output[0] as ptr<void>, 400, 0)
+    expect output[0] == 0.0
+    expect output[1] == 2.5
+    expect output[89] == 222.5
+    expect output[90] == -1.0
+}
+
+test "a broken shader says what is wrong and makes no pipeline" {
+    let shader: ptr<EacpShader> = gpu_shader_new("this is not Metal", "", "", "", "vertexMain", "fragmentMain")
+    expect !gpu_shader_is_valid(shader)
+    expect !text_equals(gpu_shader_error(shader), "")
+    expect gpu_pipeline_new(shader, null, gpu_pipeline_options()) == null
+}
+
+test "a buffer refuses a range outside itself" {
+    let mut words: array<i32, 4> = [1, 2, 3, 4]
+    let buffer: ptr<EacpBuffer> = gpu_buffer_new(&words[0] as ptr<void>, 16, EACP_BUFFER_STORAGE)
+    expect gpu_buffer_size(buffer) == 16
+    clear_error()
+    gpu_buffer_update(buffer, &words[0] as ptr<void>, 16, 8)
+    expect text_equals(last_error(), "eacp_gpu_buffer_update: the range is outside the buffer")
+    let nine: i32 = 9
+    gpu_buffer_update(buffer, &nine as ptr<void>, 4, 4)
+    gpu_buffer_read(buffer, &words[0] as ptr<void>, 16, 0)
+    expect words[0] == 1 and words[1] == 9 and words[3] == 4
+}
+
+test "a texture reads back what it was given" {
+    let mut pixels: array<i32, 4> = [1, 2, 3, 4]
+    let mut back: array<i32, 4> = [0, 0, 0, 0]
+    let texture: ptr<EacpTexture> = gpu_texture_new(2, 2, EACP_TEXTURE_RGBA8, false, false, &pixels[0] as ptr<void>)
+    gpu_texture_read(texture, &back[0] as ptr<void>)
+    expect back[0] == 1 and back[3] == 4
+}

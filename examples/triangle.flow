@@ -1,0 +1,18 @@
+# flow run examples/triangle.flow
+import eacp.types { EacpMenuBar, EacpWindow }
+import eacp.app { app_run }
+import eacp.menu { menu_bar_add, menu_bar_install, menu_bar_new, menu_standard_app, menu_standard_edit }
+import eacp.window { window_new, window_options }
+import demos.triangle { triangle_new }
+
+function start() -> void {
+    let window: ptr<EacpWindow> = window_new(window_options("Triangle", 480, 480), triangle_new(true))
+    let bar: ptr<EacpMenuBar> = menu_bar_new()
+    menu_bar_add(bar, menu_standard_app("Triangle"))
+    menu_bar_add(bar, menu_standard_edit())
+    menu_bar_install(bar, window)
+}
+
+function main() -> i32 {
+    return app_run(start)
+}

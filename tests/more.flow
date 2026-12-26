@@ -1,0 +1,267 @@
+# Smaller calls that the other files leave out.
+import eacp.app { app_launches_at_login, clear_error, display_frame, display_work_area, is_dark_mode, last_error, pump_until, text_equals }
+import eacp.component { component_add, component_bounds, component_focus, component_is_animating, component_new, component_on_animate, component_on_focus, component_set_animating, component_set_bounds, component_set_takes_mouse, component_set_wants_focus, component_unfocus, gesture_long_press }
+import eacp.geometry { point, rect, rgb, row }
+import eacp.gpu { EACP_BUFFER_STORAGE, EacpPipelineOptions, compute_dispatch, compute_end, compute_set_output, compute_set_pipeline, frame_begin_compute, frame_begin_pass, gpu_buffer_free, gpu_buffer_new, gpu_buffer_read, gpu_component_new, gpu_component_set_continuous, gpu_component_set_depth, gpu_component_set_samples, gpu_component_set_transparent, gpu_compute_pipeline_new, gpu_kernel_new, gpu_layout_free, gpu_layout_new, gpu_name, gpu_pipeline_is_valid, gpu_pipeline_new, gpu_pipeline_options, gpu_shader_new, pass_draw_instanced, pass_end, pass_set_pipeline }
+import eacp.graphics { EACP_FONT_BOLD, g_fill_all, g_set_font_style, image_pixel }
+import eacp.input { input_free, input_new, input_pad_count, input_pad_is_down, input_pad_was_pressed, input_poll, input_was_pressed, input_was_released }
+import eacp.types { EACP_GESTURE_BEGAN, EACP_KEY_K, EACP_MOD_NONE, EacpBuffer, EacpColor, EacpComponent, EacpComputePass, EacpFrame, EacpGestureEvent, EacpGraphics, EacpHost, EacpImage, EacpInput, EacpPipeline, EacpRect, EacpRenderPass, EacpShader, EacpVertexLayout, EacpWindow }
+import eacp.widgets { button_is_on, button_new, button_set_toggleable, combo_box_add, combo_box_new, combo_box_on_change, combo_box_selected, list_box_new, list_box_scroll_to, list_box_set_row_height, svg_new, svg_set_markup, text_editor_new, text_editor_set_colour, text_editor_set_font, widget_set_accent }
+import eacp.window { EACP_MOUSE_DOWN, host_new, host_send_mouse, host_set_font, host_set_max_fps, host_set_size, host_snapshot, window_host, window_new, window_options }
+import tests._ui { click, colour_at, same_colour }
+
+struct Marks {
+    focus: i32,
+    chosen: i32,
+    phase: i32,
+    frames: i32
+}
+
+let mut marks: Marks = Marks { focus: 0, chosen: -1, phase: -1, frames: 0 }
+let mut pipeline: ptr<EacpPipeline> = null
+let mut result: ptr<EacpBuffer> = null
+
+const FILL: string = "
+#include <metal_stdlib>
+using namespace metal;
+kernel void computeMain(device uint* result [[buffer(0)]], uint i [[thread_position_in_grid]])
+{
+    if (i < 4) result[i] = i + 10;
+}
+"
+
+const BARS: string = "
+#include <metal_stdlib>
+using namespace metal;
+vertex float4 vertexMain(uint i [[vertex_id]], uint n [[instance_id]])
+{
+    float2 p = float2(i & 1, i >> 1);
+    return float4(p.x * 0.5 - 1.0 + n * 1.5, p.y * 4.0 - 1.0, 0.0, 1.0);
+}
+fragment float4 fragmentMain() { return float4(1.0, 0.0, 0.0, 1.0); }
+"
+
+function on_focus(on: bool) -> void {
+    if on {
+        marks.focus = marks.focus + 1
+    } else {
+        marks.focus = marks.focus + 10
+    }
+}
+
+function on_index(index: i32) -> void {
+    marks.chosen = index
+}
+
+function on_press(e: ptr<EacpGestureEvent>) -> void {
+    marks.phase = e.phase
+}
+
+function pressed_long() -> bool {
+    return marks.phase == EACP_GESTURE_BEGAN
+}
+
+function many() -> i32 {
+    return 100
+}
+
+function paint_row(g: ptr<EacpGraphics>, row: i32, area: EacpRect, selected: bool) -> void {
+    if row == 60 {
+        g_fill_all(g, rgb(1.0, 0.0, 0.0))
+    }
+}
+
+function paint_accent(g: ptr<EacpGraphics>) -> void {
+    g_set_font_style(g, EACP_FONT_BOLD)
+}
+
+function step(seconds: f64) -> bool {
+    marks.frames = marks.frames + 1
+    return true
+}
+
+function compute_then_clear(frame: ptr<EacpFrame>) -> void {
+    let pass: ptr<EacpComputePass> = frame_begin_compute(frame)
+    compute_set_pipeline(pass, pipeline)
+    compute_set_output(pass, result, 0)
+    compute_dispatch(pass, 4)
+    compute_end(pass)
+    pass_end(frame_begin_pass(frame, rgb(0.0, 0.0, 0.0)))
+}
+
+function bars(frame: ptr<EacpFrame>) -> void {
+    let pass: ptr<EacpRenderPass> = frame_begin_pass(frame, rgb(0.0, 0.0, 1.0))
+    pass_set_pipeline(pass, pipeline)
+    pass_draw_instanced(pass, 3, 2)
+    pass_end(pass)
+}
+
+function tree(root: ptr<EacpComponent>) -> ptr<EacpHost> {
+    let host: ptr<EacpHost> = host_new(root, 200.0, 200.0)
+    component_set_bounds(root, rect(0.0, 0.0, 200.0, 200.0))
+    return host
+}
+
+test "focus is reported as it comes and goes" {
+    let root: ptr<EacpComponent> = component_new()
+    tree(root)
+    component_set_wants_focus(root, true)
+    component_on_focus(root, on_focus)
+    component_focus(root)
+    component_unfocus(root)
+    expect marks.focus == 11
+}
+
+test "a long press begins while the button is held" {
+    let root: ptr<EacpComponent> = component_new()
+    let w: ptr<EacpWindow> = window_new(window_options("Hold", 200, 200), root)
+    gesture_long_press(root, 0.05, on_press)
+    host_send_mouse(window_host(w), EACP_MOUSE_DOWN, point(50.0, 50.0), point(50.0, 50.0), point(0.0, 0.0), 1, EACP_MOD_NONE)
+    expect marks.phase == -1
+    expect pump_until(pressed_long, 3000)
+}
+
+test "a combo box choice made with the mouse is reported" {
+    let root: ptr<EacpComponent> = component_new()
+    let host: ptr<EacpHost> = tree(root)
+    let combo: ptr<EacpComponent> = combo_box_new("Pick")
+    combo_box_add(combo, "One")
+    combo_box_add(combo, "Two")
+    combo_box_on_change(combo, on_index)
+    component_add(root, combo)
+    component_set_bounds(combo, rect(0.0, 0.0, 200.0, 30.0))
+    click(host, 100.0, 15.0)
+    click(host, 100.0, 50.0)
+    expect marks.chosen >= 0
+    expect combo_box_selected(combo) == marks.chosen
+}
+
+test "a list scrolls to a row far down" {
+    let list: ptr<EacpComponent> = list_box_new(many, paint_row)
+    let host: ptr<EacpHost> = tree(list)
+    list_box_set_row_height(list, 200.0)
+    expect !same_colour(colour_at(host, 50, 100), rgb(1.0, 0.0, 0.0))
+    list_box_scroll_to(list, 60)
+    expect same_colour(colour_at(host, 50, 100), rgb(1.0, 0.0, 0.0))
+}
+
+test "a button keeps its state and takes an accent" {
+    let button: ptr<EacpComponent> = button_new("Hold")
+    let host: ptr<EacpHost> = tree(button)
+    button_set_toggleable(button, true)
+    expect !button_is_on(button)
+    click(host, 50.0, 50.0)
+    expect button_is_on(button)
+    widget_set_accent(button, rgb(1.0, 0.0, 0.0))
+    expect colour_at(host, 20, 20).r > 0.8
+}
+
+test "an svg takes new markup and refuses nonsense" {
+    let svg: ptr<EacpComponent> = svg_new("<svg viewBox='0 0 10 10'><rect width='10' height='10' fill='#ff0000'/></svg>")
+    let host: ptr<EacpHost> = tree(svg)
+    expect same_colour(colour_at(host, 100, 100), rgb(1.0, 0.0, 0.0))
+    expect svg_set_markup(svg, "<svg viewBox='0 0 10 10'><rect width='10' height='10' fill='#0000ff'/></svg>")
+    expect same_colour(colour_at(host, 100, 100), rgb(0.0, 0.0, 1.0))
+    expect !svg_set_markup(svg, "nonsense")
+}
+
+test "animation can be asked about" {
+    let root: ptr<EacpComponent> = component_new()
+    let w: ptr<EacpWindow> = window_new(window_options("Move", 100, 100), root)
+    host_set_max_fps(window_host(w), 30)
+    component_on_animate(root, step)
+    expect !component_is_animating(root)
+    component_set_animating(root, true)
+    expect component_is_animating(root)
+}
+
+test "a component that takes no mouse lets the click through" {
+    let root: ptr<EacpComponent> = component_new()
+    let host: ptr<EacpHost> = tree(root)
+    let button: ptr<EacpComponent> = button_new("Under")
+    let glass: ptr<EacpComponent> = component_new()
+    component_add(root, button)
+    component_add(root, glass)
+    component_set_bounds(button, rect(0.0, 0.0, 200.0, 200.0))
+    component_set_bounds(glass, rect(0.0, 0.0, 200.0, 200.0))
+    button_set_toggleable(button, true)
+    component_set_takes_mouse(glass, true)
+    click(host, 50.0, 50.0)
+    expect !button_is_on(button)
+    component_set_takes_mouse(glass, false)
+    click(host, 50.0, 50.0)
+    expect button_is_on(button)
+}
+
+test "input answers with no pad and no buttons" {
+    let w: ptr<EacpWindow> = window_new(window_options("Input", 100, 100), component_new())
+    let input: ptr<EacpInput> = input_new(w)
+    input_poll(input)
+    expect !input_was_pressed(input, EACP_KEY_K) and !input_was_released(input, EACP_KEY_K)
+    expect input_pad_count(input) >= 0
+    expect !input_pad_is_down(input, 9, 0) and !input_pad_was_pressed(input, 9, 0)
+    input_free(input)
+    clear_error()
+    input_poll(input)
+    expect !text_equals(last_error(), "")
+}
+
+test "a frame computes before it draws" {
+    expect !text_equals(gpu_name(), "")
+    let kernel: ptr<EacpShader> = gpu_kernel_new(FILL, "", "", "", "computeMain", 4, 1, 1)
+    pipeline = gpu_compute_pipeline_new(kernel)
+    let mut numbers: array<i32, 4> = [0, 0, 0, 0]
+    result = gpu_buffer_new(&numbers[0] as ptr<void>, 16, EACP_BUFFER_STORAGE)
+    let component: ptr<EacpComponent> = gpu_component_new(compute_then_clear)
+    let host: ptr<EacpHost> = tree(component)
+    colour_at(host, 0, 0)
+    gpu_buffer_read(result, &numbers[0] as ptr<void>, 16, 0)
+    expect numbers[0] == 10 and numbers[3] == 13
+    gpu_buffer_free(result)
+}
+
+test "instances draw apart and samples smooth the edge" {
+    let shader: ptr<EacpShader> = gpu_shader_new(BARS, "", "", "", "vertexMain", "fragmentMain")
+    let mut options: EacpPipelineOptions = gpu_pipeline_options()
+    options.samples = 4
+    options.depth = true
+    let layout: ptr<EacpVertexLayout> = gpu_layout_new(0)
+    gpu_layout_free(layout)
+    pipeline = gpu_pipeline_new(shader, null, options)
+    expect gpu_pipeline_is_valid(pipeline)
+    let component: ptr<EacpComponent> = gpu_component_new(bars)
+    gpu_component_set_samples(component, 4)
+    gpu_component_set_depth(component, true)
+    gpu_component_set_transparent(component, false)
+    gpu_component_set_continuous(component, false)
+    let host: ptr<EacpHost> = tree(component)
+    expect same_colour(colour_at(host, 5, 150), rgb(1.0, 0.0, 0.0))
+    expect same_colour(colour_at(host, 155, 150), rgb(1.0, 0.0, 0.0))
+    expect same_colour(colour_at(host, 100, 100), rgb(0.0, 0.0, 1.0))
+}
+
+test "the system answers without being changed" {
+    let dark: bool = is_dark_mode()
+    expect dark == is_dark_mode()
+    expect display_work_area().h <= display_frame().h
+    app_launches_at_login()
+}
+
+test "a host resizes its root and a text editor is styled" {
+    let editor: ptr<EacpComponent> = text_editor_new("MMMM")
+    let host: ptr<EacpHost> = host_new(editor, 200.0, 60.0)
+    host_set_font(host, "Helvetica", 14.0)
+    text_editor_set_font(editor, "Helvetica", 40.0)
+    text_editor_set_colour(editor, rgb(1.0, 0.0, 0.0))
+    host_set_size(host, 300.0, 80.0)
+    expect component_bounds(editor).w == 300.0
+    let image: ptr<EacpImage> = host_snapshot(host, 1.0)
+    let mut red: i32 = 0
+    for x in 0 to 300 {
+        let c: EacpColor = image_pixel(image, x, 40)
+        if c.r > 0.8 and c.g < 0.2 {
+            red = red + 1
+        }
+    }
+    expect red > 10
+}

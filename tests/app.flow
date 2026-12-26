@@ -1,0 +1,151 @@
+import eacp.types { EacpComponent, EacpImage, EacpInput, EacpMenu, EacpMenuBar, EacpPoint, EacpRect, EacpTimer, EacpWebView, EacpWindow }
+import eacp.app { EACP_DIR_HOME, EACP_DIR_TEMP, app_is_headless, app_quit, app_run, call_after, call_async, clear_error, directory, display_frame, display_scale, last_error, live_handles, pump_until, text_equals, text_float, text_int, text_join, timer_free, timer_new }
+import eacp.component { component_bounds, component_new }
+import eacp.geometry { point }
+import eacp.input { input_is_down, input_new, input_pad_axis, input_poll }
+import eacp.menu { menu_add, menu_add_separator, menu_add_shortcut, menu_add_submenu, menu_bar_add, menu_bar_install, menu_bar_new, menu_count, menu_new, menu_popup, menu_standard_app, menu_standard_edit }
+import eacp.types { EACP_KEY_W, EACP_MOD_COMMAND }
+import eacp.web { web_eval, web_load_html, web_new, web_on_loaded, web_on_message, web_title }
+import eacp.window { EacpWindowOptions, host_snapshot, window_free, window_host, window_new, window_options, window_set_size, window_set_title, window_size }
+
+struct Log {
+    order: i32,
+    ticks: i32,
+    loaded: bool,
+    said: string,
+    result: string,
+    handles: i32
+}
+
+let mut noted: Log = Log { order: 0, ticks: 0, loaded: false, said: "", result: "", handles: 0 }
+let mut timer: ptr<EacpTimer> = null
+let mut window: ptr<EacpWindow> = null
+
+function nothing() -> void {
+}
+
+function late() -> void {
+    noted.order = noted.order * 10 + 3
+}
+
+function soon() -> void {
+    noted.order = noted.order * 10 + 2
+}
+
+function tick() -> void {
+    noted.ticks = noted.ticks + 1
+    if noted.ticks == 3 {
+        timer_free(timer)
+        timer = null
+        app_quit(7)
+    }
+}
+
+function start() -> void {
+    noted.order = 1
+    call_after(5, late)
+    call_async(soon)
+    timer = timer_new(20, tick)
+    let root: ptr<EacpComponent> = component_new()
+    window = window_new(window_options("Test", 300, 200), root)
+    noted.handles = live_handles()
+}
+
+function on_loaded(url: string) -> void {
+    noted.loaded = true
+}
+
+function on_said(words: string) -> void {
+    noted.said = text_join(words, "")
+}
+
+function on_result(result: string, error: string) -> void {
+    noted.result = text_join(result, error)
+}
+
+function page_ready() -> bool {
+    return noted.loaded and !text_equals(noted.said, "")
+}
+
+function has_result() -> bool {
+    return !text_equals(noted.result, "")
+}
+
+test "the app runs its queue and timer, frees all and returns its code" {
+    expect app_is_headless()
+    expect app_run(start) == 7
+    expect noted.order == 123
+    expect noted.ticks == 3
+    expect noted.handles == 4
+    expect live_handles() == 0
+}
+
+test "a window sizes its root and can be freed" {
+    let root: ptr<EacpComponent> = component_new()
+    let options: EacpWindowOptions = window_options("Sized", 320, 240)
+    let w: ptr<EacpWindow> = window_new(options, root)
+    let b: EacpRect = component_bounds(root)
+    expect b.w == 320.0 and b.h == 240.0
+    window_set_size(w, point(400.0, 300.0))
+    expect component_bounds(root).w == 400.0
+    window_set_title(w, "Renamed")
+    window_free(w)
+    expect live_handles() == 1
+    clear_error()
+    window_set_title(w, "Gone")
+    expect !text_equals(last_error(), "")
+}
+
+test "menus hold their items and pop up over a component" {
+    let file: ptr<EacpMenu> = menu_new("File")
+    menu_add_shortcut(file, "Close", "w", EACP_MOD_COMMAND, nothing)
+    menu_add_separator(file)
+    let more: ptr<EacpMenu> = menu_new("More")
+    menu_add(more, "Inside", nothing)
+    menu_add_submenu(file, more)
+    expect menu_count(file) == 3
+
+    let root: ptr<EacpComponent> = component_new()
+    let w: ptr<EacpWindow> = window_new(window_options("Menus", 320, 240), root)
+    let bar: ptr<EacpMenuBar> = menu_bar_new()
+    menu_bar_add(bar, menu_standard_app("Test"))
+    menu_bar_add(bar, file)
+    menu_bar_add(bar, menu_standard_edit())
+    menu_bar_install(bar, w)
+    expect menu_popup(file, root, point(10.0, 10.0))
+    expect menu_popup(more, root, point(20.0, 20.0))
+}
+
+test "input polls with nothing held" {
+    let root: ptr<EacpComponent> = component_new()
+    let w: ptr<EacpWindow> = window_new(window_options("Input", 100, 100), root)
+    let input: ptr<EacpInput> = input_new(w)
+    input_poll(input)
+    expect !input_is_down(input, 100000)
+    expect input_pad_axis(input, 9, 0) == 0.0
+    window_free(w)
+    clear_error()
+    input_poll(input)
+    expect !text_equals(last_error(), "")
+}
+
+test "a web view loads a page, sends a message and runs script" {
+    let web: ptr<EacpWebView> = web_new(false)
+    web_on_loaded(web, on_loaded)
+    web_on_message(web, "flow", on_said)
+    web_load_html(web, "<title>Hi</title><script>window.webkit.messageHandlers.flow.postMessage('from the page')</script>", "")
+    expect pump_until(page_ready, 20000)
+    expect text_equals(noted.said, "from the page")
+    web_eval(web, "6 * 7", on_result)
+    expect pump_until(has_result, 20000)
+    expect text_equals(noted.result, "42")
+}
+
+test "text, directories and the display answer" {
+    expect text_equals(text_int(-42), "-42")
+    expect text_equals(text_float(3.14159, 2), "3.14")
+    expect !text_equals(directory(EACP_DIR_HOME), "")
+    expect !text_equals(directory(EACP_DIR_TEMP), directory(EACP_DIR_HOME))
+    expect display_scale() > 0.0
+    expect display_frame().w > 0.0
+}

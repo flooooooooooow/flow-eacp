@@ -1,0 +1,146 @@
+import eacp.types { EacpRequest, EacpResponse, EacpServer, EacpSocket, EacpSocketServer }
+import eacp.app { live_handles, pump_until, text_equals, text_int, text_join }
+import eacp.net { request_add_form_field, request_body, request_free, request_header, request_method, request_new, request_param, request_path, request_send, request_set_body, request_set_header, request_set_timeout, response_body, response_error, response_header, response_set_body, response_set_header, response_set_status, response_status, server_free, server_listen, server_new, server_port, server_route, server_stop, socket_close, socket_is_open, socket_open, socket_send, socket_server_count, socket_server_listen, socket_server_new, socket_server_port, socket_server_send }
+
+struct Heard {
+    answered: bool,
+    status: i32,
+    body: string,
+    header: string,
+    error: string,
+    opened: bool,
+    closed: bool,
+    gone: bool,
+    code: i32
+}
+
+let mut heard: Heard = Heard { answered: false, status: -1, body: "", header: "", error: "", opened: false, closed: false, gone: false, code: 0 }
+let mut sockets: ptr<EacpSocketServer> = null
+
+function on_answer(r: ptr<EacpResponse>) -> void {
+    heard.status = response_status(r)
+    heard.body = response_body(r)
+    heard.header = response_header(r, "x-answer")
+    heard.error = response_error(r)
+    heard.answered = true
+}
+
+function answered() -> bool {
+    return heard.answered
+}
+
+function echo(request: ptr<EacpRequest>, response: ptr<EacpResponse>) -> void {
+    let mut words: string = text_join(request_method(request), " ")
+    words = text_join(words, request_path(request))
+    words = text_join(words, " ")
+    words = text_join(words, request_param(request, "q"))
+    words = text_join(words, " ")
+    words = text_join(words, request_header(request, "x-ask"))
+    words = text_join(words, " ")
+    words = text_join(words, request_body(request))
+    response_set_status(response, 201)
+    response_set_header(response, "X-Answer", "yes")
+    response_set_body(response, words, "text/plain")
+}
+
+function url_on(scheme: string, port: i32, path: string) -> string {
+    return text_join(text_join(text_join(scheme, "://127.0.0.1:"), text_int(port as i64)), path)
+}
+
+function on_connected(client: i64) -> void {
+}
+
+function on_received(client: i64, data: ptr<void>, bytes: i64, binary: bool) -> void {
+    socket_server_send(sockets, client, text_join("echo ", data as string))
+}
+
+function on_disconnected(client: i64) -> void {
+    heard.gone = true
+}
+
+function on_opened() -> void {
+    heard.opened = true
+}
+
+function on_message(data: ptr<void>, bytes: i64, binary: bool) -> void {
+    heard.body = text_join(data as string, "")
+    heard.status = bytes as i32
+    heard.answered = true
+}
+
+function on_closed(code: i32, reason: string) -> void {
+    heard.closed = true
+    heard.code = code
+}
+
+function on_failed(why: string) -> void {
+    heard.error = text_join(why, "")
+}
+
+function opened() -> bool {
+    return heard.opened
+}
+
+function both_closed() -> bool {
+    return heard.closed and heard.gone
+}
+
+test "a request crosses to a Flow route and back" {
+    let server: ptr<EacpServer> = server_new(false)
+    server_route(server, "POST", "/echo", echo)
+    expect server_listen(server, 0)
+    let request: ptr<EacpRequest> = request_new("POST", url_on("http", server_port(server), "/echo?q=42"))
+    request_set_header(request, "X-Ask", "why")
+    request_set_body(request, "the body")
+    request_set_timeout(request, 5000)
+    request_send(request, on_answer)
+    request_free(request)
+    expect pump_until(answered, 8000)
+    expect heard.status == 201
+    expect text_equals(heard.body, "POST /echo 42 why the body")
+    expect text_equals(heard.header, "yes")
+    server_free(server)
+    expect live_handles() == 0
+}
+
+test "a path with no route is a 404" {
+    let server: ptr<EacpServer> = server_new(false)
+    server_route(server, "GET", "/here", echo)
+    expect server_listen(server, 0)
+    request_send(request_new("GET", url_on("http", server_port(server), "/elsewhere")), on_answer)
+    expect pump_until(answered, 8000)
+    expect heard.status == 404
+}
+
+test "no server means status 0 and a reason" {
+    let server: ptr<EacpServer> = server_new(false)
+    expect server_listen(server, 0)
+    let port: i32 = server_port(server)
+    server_stop(server)
+    request_send(request_new("GET", url_on("http", port, "/")), on_answer)
+    expect pump_until(answered, 8000)
+    expect heard.status == 0
+    expect !text_equals(heard.error, "")
+}
+
+test "a port out of range is refused" {
+    let server: ptr<EacpServer> = server_new(false)
+    expect !server_listen(server, 70000)
+}
+
+test "a WebSocket opens, echoes and closes" {
+    sockets = socket_server_new(false, on_connected, on_received, on_disconnected)
+    expect socket_server_listen(sockets, 0)
+    let socket: ptr<EacpSocket> = socket_open(url_on("ws", socket_server_port(sockets), "/"), on_opened, on_message, on_closed, on_failed)
+    expect pump_until(opened, 8000)
+    expect socket_is_open(socket)
+    expect socket_server_count(sockets) == 1
+    socket_send(socket, "hello")
+    expect pump_until(answered, 8000)
+    expect text_equals(heard.body, "echo hello")
+    expect heard.status == 10
+    socket_close(socket)
+    expect pump_until(both_closed, 8000)
+    expect heard.code == 1000
+    expect !socket_is_open(socket)
+}

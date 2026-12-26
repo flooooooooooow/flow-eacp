@@ -1,0 +1,206 @@
+import eacp.types { EACP_BUTTON_LEFT, EACP_GESTURE_ENDED, EACP_KEY_H, EACP_KEY_I, EACP_KEY_K, EACP_MOD_NONE, EACP_MOD_SHIFT, EacpComponent, EacpGestureEvent, EacpHost, EacpKeyEvent, EacpMouseEvent }
+import eacp.app { free_all, live_handles, pump_events, text_equals }
+import eacp.component { component_add, component_child_count, component_focus, component_free_tree, component_has_focus, component_new, component_on_key_down, component_on_mouse_down, component_on_mouse_drag, component_on_wheel, component_set_bounds, component_set_wants_focus, gesture_pan }
+import eacp.geometry { point, rect }
+import eacp.widgets { button_new, button_on_click, checkbox_is_checked, checkbox_new, checkbox_on_change, combo_box_add, combo_box_new, combo_box_select, combo_box_selected, label_new, slider_new, slider_on_change, slider_set_value, slider_value, tabs_add, tabs_new, tabs_select, tabs_selected, text_editor_new, text_editor_on_change, text_editor_undo, widget_text }
+import eacp.window { EACP_MOUSE_WHEEL, host_focused, host_new, host_send_key, host_send_mouse }
+import demos.counter { Counter, counter_new }
+import tests._ui { click, drag }
+
+struct Seen {
+    count: i32,
+    code: i32,
+    shift: bool,
+    value: f32,
+    x: f32,
+    y: f32
+}
+
+# Each test runs in a process of its own, so this starts fresh every time.
+let mut seen: Seen = Seen { count: 0, code: -1, shift: false, value: 0.0, x: 0.0, y: 0.0 }
+let mut panel: ptr<EacpComponent> = null
+
+# A component filling a host of the given size.
+function host_of(root: ptr<EacpComponent>, w: f32, h: f32) -> ptr<EacpHost> {
+    let host: ptr<EacpHost> = host_new(root, w, h)
+    component_set_bounds(root, rect(0.0, 0.0, w, h))
+    return host
+}
+
+function on_down(e: ptr<EacpMouseEvent>) -> void {
+    seen.x = e.position.x
+    seen.y = e.position.y
+    seen.code = e.button
+}
+
+function on_drag(e: ptr<EacpMouseEvent>) -> void {
+    seen.count = seen.count + 1
+    seen.value = e.position.x - e.down_position.x
+}
+
+function on_wheel(e: ptr<EacpMouseEvent>) -> bool {
+    seen.y = seen.y + e.wheel.y
+    return true
+}
+
+function on_key(k: ptr<EacpKeyEvent>) -> bool {
+    seen.code = k.code
+    seen.shift = k.shift
+    seen.count = seen.count + 1
+    return true
+}
+
+function on_text(words: string) -> void {
+    seen.count = seen.count + 1
+}
+
+function on_value(v: f32) -> void {
+    seen.value = v
+    seen.count = seen.count + 1
+}
+
+function on_checked(on: bool) -> void {
+    seen.shift = on
+}
+
+function on_pan(e: ptr<EacpGestureEvent>) -> void {
+    seen.x = e.translation.x
+    seen.code = e.phase
+}
+
+function on_close() -> void {
+    component_free_tree(panel)
+    seen.count = seen.count + 1
+}
+
+test "a click reaches the button under it" {
+    let mut state: Counter = Counter { count: 0, root: null, label: null, up: null, down: null }
+    let host: ptr<EacpHost> = host_of(counter_new(&state), 400.0, 300.0)
+    click(host, 300.0, 256.0)
+    click(host, 300.0, 256.0)
+    click(host, 300.0, 256.0)
+    click(host, 100.0, 256.0)
+    expect state.count == 2
+    expect text_equals(widget_text(state.label), "2")
+    click(host, 200.0, 40.0)
+    expect state.count == 2
+}
+
+test "mouse events carry position, button and drag origin" {
+    let root: ptr<EacpComponent> = component_new()
+    let child: ptr<EacpComponent> = component_new()
+    let host: ptr<EacpHost> = host_of(root, 200.0, 200.0)
+    component_add(root, child)
+    component_set_bounds(child, rect(50.0, 50.0, 100.0, 100.0))
+    component_on_mouse_down(child, on_down)
+    component_on_mouse_drag(child, on_drag)
+    drag(host, point(60.0, 70.0), point(90.0, 70.0))
+    expect seen.x == 10.0 and seen.y == 20.0
+    expect seen.code == EACP_BUTTON_LEFT
+    expect seen.count == 10
+    expect seen.value == 30.0
+}
+
+test "the wheel reaches a component that takes it" {
+    let root: ptr<EacpComponent> = component_new()
+    let host: ptr<EacpHost> = host_of(root, 100.0, 100.0)
+    component_on_wheel(root, on_wheel)
+    host_send_mouse(host, EACP_MOUSE_WHEEL, point(50.0, 50.0), point(50.0, 50.0), point(0.0, 12.0), 1, EACP_MOD_NONE)
+    expect seen.y == 12.0
+}
+
+test "keys go to the focused component" {
+    let root: ptr<EacpComponent> = component_new()
+    let child: ptr<EacpComponent> = component_new()
+    let host: ptr<EacpHost> = host_of(root, 100.0, 100.0)
+    component_add(root, child)
+    component_on_key_down(child, on_key)
+    host_send_key(host, EACP_KEY_K, "k", EACP_MOD_NONE)
+    expect seen.count == 0
+    component_set_wants_focus(child, true)
+    component_focus(child)
+    expect component_has_focus(child)
+    expect host_focused(host) == child
+    host_send_key(host, EACP_KEY_K, "K", EACP_MOD_SHIFT)
+    expect seen.code == EACP_KEY_K and seen.shift and seen.count == 1
+}
+
+test "a text editor takes typing, reports it and undoes it" {
+    let editor: ptr<EacpComponent> = text_editor_new("")
+    let host: ptr<EacpHost> = host_of(editor, 200.0, 30.0)
+    text_editor_on_change(editor, on_text)
+    component_focus(editor)
+    host_send_key(host, EACP_KEY_H, "h", EACP_MOD_NONE)
+    host_send_key(host, EACP_KEY_I, "i", EACP_MOD_NONE)
+    expect text_equals(widget_text(editor), "hi")
+    expect seen.count == 2
+    text_editor_undo(editor)
+    expect text_equals(widget_text(editor), "")
+}
+
+test "a slider follows a drag and code changes stay quiet" {
+    let slider: ptr<EacpComponent> = slider_new(false)
+    let host: ptr<EacpHost> = host_of(slider, 200.0, 20.0)
+    slider_on_change(slider, on_value)
+    slider_set_value(slider, 0.25)
+    expect seen.count == 0
+    expect slider_value(slider) == 0.25
+    drag(host, point(50.0, 10.0), point(150.0, 10.0))
+    expect seen.count > 0
+    expect seen.value > 0.6 and seen.value < 0.9
+    expect slider_value(slider) == seen.value
+}
+
+test "a checkbox turns on with a click" {
+    let box: ptr<EacpComponent> = checkbox_new("On")
+    let host: ptr<EacpHost> = host_of(box, 100.0, 24.0)
+    checkbox_on_change(box, on_checked)
+    click(host, 10.0, 12.0)
+    expect checkbox_is_checked(box) and seen.shift
+}
+
+test "combo box and tabs keep their choice" {
+    let combo: ptr<EacpComponent> = combo_box_new("Pick")
+    combo_box_add(combo, "Sine")
+    combo_box_add(combo, "Saw")
+    expect combo_box_selected(combo) == -1
+    combo_box_select(combo, 1)
+    expect text_equals(widget_text(combo), "Saw")
+
+    let tabs: ptr<EacpComponent> = tabs_new()
+    tabs_add(tabs, "One", label_new("1"))
+    tabs_add(tabs, "Two", label_new("2"))
+    tabs_select(tabs, 1)
+    expect tabs_selected(tabs) == 1
+}
+
+test "a pan gesture reports how far it went" {
+    let root: ptr<EacpComponent> = component_new()
+    let host: ptr<EacpHost> = host_of(root, 200.0, 200.0)
+    gesture_pan(root, on_pan)
+    drag(host, point(20.0, 20.0), point(120.0, 20.0))
+    expect seen.x == 100.0
+    expect seen.code == EACP_GESTURE_ENDED
+}
+
+test "a button can free itself and its tree from its own click" {
+    let root: ptr<EacpComponent> = component_new()
+    let button: ptr<EacpComponent> = button_new("Close")
+    let host: ptr<EacpHost> = host_of(root, 100.0, 40.0)
+    panel = component_new()
+    component_add(root, panel)
+    component_add(panel, button)
+    component_set_bounds(panel, rect(0.0, 0.0, 100.0, 40.0))
+    component_set_bounds(button, rect(0.0, 0.0, 100.0, 40.0))
+    button_on_click(button, on_close)
+    expect live_handles() == 4
+    click(host, 50.0, 20.0)
+    expect seen.count == 1
+    expect live_handles() == 2
+    expect component_child_count(root) == 0
+    pump_events(30)
+    click(host, 50.0, 20.0)
+    expect seen.count == 1
+    free_all()
+    expect live_handles() == 0
+}

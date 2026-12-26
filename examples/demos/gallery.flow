@@ -1,0 +1,143 @@
+# Every stock widget on one page, some of them wired together.
+import eacp.types { EacpComponent, EacpGraphics, EacpRect }
+import eacp.app { text_float, text_free, text_int, text_join }
+import eacp.component { component_add, component_local_bounds, component_new, component_on_paint, component_on_resized, component_set_bounds }
+import eacp.geometry { column, cut_left, cut_top, hex, inset, rect, row }
+import eacp.graphics { EACP_ALIGN_LEFT, EACP_ALIGN_RIGHT, EACP_FONT_BOLD, g_draw_text, g_fill_all, g_fill_rect, g_set_colour, g_set_font_size }
+import eacp.widgets { button_new, button_set_on, button_set_toggleable, checkbox_new, checkbox_set_checked, combo_box_add, combo_box_new, combo_box_select, knob_new, label_new, label_set_colour, label_set_font_size, label_set_font_style, list_box_new, list_box_select, list_box_set_row_height, slider_new, slider_on_change, slider_set_default, slider_set_value, svg_new, tabs_add, tabs_new, text_editor_new, text_editor_set_multi_line, text_editor_set_placeholder, widget_set_text }
+
+const LOGO: string = "<svg viewBox='0 0 48 48'><circle cx='24' cy='24' r='22' fill='#2a9d8f'/><path d='M10 28 Q17 14 24 24 T38 20' stroke='#ffffff' stroke-width='4' fill='none' stroke-linecap='round'/></svg>"
+
+struct Gallery {
+    root: ptr<EacpComponent>,
+    logo: ptr<EacpComponent>,
+    title: ptr<EacpComponent>,
+    name: ptr<EacpComponent>,
+    voice: ptr<EacpComponent>,
+    sync: ptr<EacpComponent>,
+    hold: ptr<EacpComponent>,
+    level: ptr<EacpComponent>,
+    reading: ptr<EacpComponent>,
+    drive: ptr<EacpComponent>,
+    mix: ptr<EacpComponent>,
+    tabs: ptr<EacpComponent>,
+    rows: ptr<EacpComponent>,
+    notes: ptr<EacpComponent>
+}
+
+let mut ui: Gallery = Gallery { root: null, logo: null, title: null, name: null, voice: null, sync: null, hold: null, level: null, reading: null, drive: null, mix: null, tabs: null, rows: null, notes: null }
+
+function gallery_paint(g: ptr<EacpGraphics>) -> void {
+    g_fill_all(g, hex(0x1B1D23))
+}
+
+function gallery_show_level(value: f32) -> void {
+    let number: string = text_float((value * 100.0) as f64, 0)
+    let words: string = text_join(number, " %")
+    widget_set_text(ui.reading, words)
+    text_free(words)
+    text_free(number)
+}
+
+function gallery_row_count() -> i32 {
+    return 500
+}
+
+function gallery_paint_row(g: ptr<EacpGraphics>, index: i32, area: EacpRect, selected: bool) -> void {
+    if selected {
+        g_set_colour(g, hex(0x2A9D8F))
+        g_fill_rect(g, area)
+    }
+    let number: string = text_int((index + 1) as i64)
+    let inside: EacpRect = rect(area.x + 10.0, area.y, area.w - 20.0, area.h)
+    g_set_font_size(g, 13.0)
+    g_set_colour(g, hex(0xE8EAED))
+    g_draw_text(g, "Partial", inside, EACP_ALIGN_LEFT)
+    g_set_colour(g, hex(0x9AA0A6))
+    g_draw_text(g, number, inside, EACP_ALIGN_RIGHT)
+    text_free(number)
+}
+
+function gallery_layout() -> void {
+    let mut area: EacpRect = inset(component_local_bounds(ui.root), 24.0)
+    let mut head: EacpRect = cut_top(&area, 48.0)
+    component_set_bounds(ui.logo, cut_left(&head, 48.0))
+    cut_left(&head, 14.0)
+    component_set_bounds(ui.title, head)
+    cut_top(&area, 20.0)
+
+    let left: EacpRect = column(area, 0, 2, 24.0)
+    let mut form: EacpRect = left
+    component_set_bounds(ui.name, cut_top(&form, 32.0))
+    cut_top(&form, 12.0)
+    component_set_bounds(ui.voice, cut_top(&form, 32.0))
+    cut_top(&form, 12.0)
+    let switches: EacpRect = cut_top(&form, 32.0)
+    component_set_bounds(ui.sync, column(switches, 0, 2, 12.0))
+    component_set_bounds(ui.hold, column(switches, 1, 2, 12.0))
+    cut_top(&form, 12.0)
+    let mut fader: EacpRect = cut_top(&form, 28.0)
+    component_set_bounds(ui.reading, rect(fader.x + fader.w - 56.0, fader.y, 56.0, fader.h))
+    component_set_bounds(ui.level, rect(fader.x, fader.y, fader.w - 68.0, fader.h))
+    cut_top(&form, 16.0)
+    let knobs: EacpRect = cut_top(&form, 88.0)
+    component_set_bounds(ui.drive, column(knobs, 0, 2, 12.0))
+    component_set_bounds(ui.mix, column(knobs, 1, 2, 12.0))
+    component_set_bounds(ui.tabs, column(area, 1, 2, 24.0))
+}
+
+export function gallery_new() -> ptr<EacpComponent> {
+    ui.root = component_new()
+    ui.logo = svg_new(LOGO)
+    ui.title = label_new("Widgets")
+    ui.name = text_editor_new("")
+    ui.voice = combo_box_new("Voice")
+    ui.sync = checkbox_new("Sync")
+    ui.hold = button_new("Hold")
+    ui.level = slider_new(false)
+    ui.reading = label_new("")
+    ui.drive = knob_new()
+    ui.mix = knob_new()
+    ui.tabs = tabs_new()
+    ui.rows = list_box_new(gallery_row_count, gallery_paint_row)
+    ui.notes = text_editor_new("Take the lid off the kettle.\nWait.")
+
+    label_set_font_size(ui.title, 26.0)
+    label_set_font_style(ui.title, EACP_FONT_BOLD)
+    label_set_colour(ui.reading, hex(0x9AA0A6))
+    text_editor_set_placeholder(ui.name, "Name")
+    text_editor_set_multi_line(ui.notes, true)
+    combo_box_add(ui.voice, "Sine")
+    combo_box_add(ui.voice, "Triangle")
+    combo_box_add(ui.voice, "Saw")
+    combo_box_select(ui.voice, 1)
+    checkbox_set_checked(ui.sync, true)
+    button_set_toggleable(ui.hold, true)
+    button_set_on(ui.hold, true)
+    slider_on_change(ui.level, gallery_show_level)
+    slider_set_default(ui.level, 0.5)
+    slider_set_value(ui.level, 0.65)
+    gallery_show_level(0.65)
+    slider_set_value(ui.drive, 0.3)
+    slider_set_value(ui.mix, 0.8)
+    list_box_set_row_height(ui.rows, 26.0)
+    list_box_select(ui.rows, 2)
+    tabs_add(ui.tabs, "Partials", ui.rows)
+    tabs_add(ui.tabs, "Notes", ui.notes)
+
+    let r: ptr<EacpComponent> = ui.root
+    component_add(r, ui.logo)
+    component_add(r, ui.title)
+    component_add(r, ui.name)
+    component_add(r, ui.voice)
+    component_add(r, ui.sync)
+    component_add(r, ui.hold)
+    component_add(r, ui.level)
+    component_add(r, ui.reading)
+    component_add(r, ui.drive)
+    component_add(r, ui.mix)
+    component_add(r, ui.tabs)
+    component_on_paint(r, gallery_paint)
+    component_on_resized(r, gallery_layout)
+    return r
+}

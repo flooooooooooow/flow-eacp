@@ -1,0 +1,18 @@
+[package]
+name = "eacp"
+version = "0.1.0"
+description = "Flow bindings for eacp: windows, widgets, 2D drawing, GPU, HTTP and web views"
+license = "MIT"
+entry = "examples/counter.flow"
+
+[paths]
+eacp = "src/eacp"
+demos = "examples/demos"
+tests = "tests"
+
+[test]
+paths = ["tests"]
+timeout = 60
+
+[native]
+ldflags = ["build/lib/libeacp_flow.dylib"]

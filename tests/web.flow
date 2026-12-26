@@ -1,0 +1,121 @@
+import eacp.app { clear_error, last_error, pump_until, text_equals, text_int, text_join }
+import eacp.net { response_set_body, server_listen, server_new, server_port, server_route, server_stop }
+import eacp.types { EacpRequest, EacpResponse, EacpServer, EacpWebView }
+import eacp.web { web_add_script, web_back, web_eval, web_forward, web_free, web_load_url, web_new, web_on_failed, web_on_loaded, web_on_title, web_reload, web_set_zoom, web_title, web_url }
+
+struct Page {
+    title: string,
+    loads: i32,
+    failed: bool,
+    result: string
+}
+
+let mut page: Page = Page { title: "", loads: 0, failed: false, result: "" }
+
+function on_title(title: string) -> void {
+    page.title = text_join(title, "")
+}
+
+function on_loaded(url: string) -> void {
+    page.loads = page.loads + 1
+}
+
+function on_failed(why: string) -> void {
+    page.failed = true
+}
+
+function on_result(result: string, error: string) -> void {
+    page.result = text_join(result, error)
+}
+
+function titled() -> bool {
+    return page.loads == 1 and !text_equals(page.title, "")
+}
+
+function reloaded() -> bool {
+    return page.loads == 2
+}
+
+function has_failed() -> bool {
+    return page.failed
+}
+
+function has_result() -> bool {
+    return !text_equals(page.result, "")
+}
+
+function serve(request: ptr<EacpRequest>, response: ptr<EacpResponse>) -> void {
+    response_set_body(response, "<title>Served</title>", "text/html")
+}
+
+test "a page served from Flow loads, reloads and runs an early script" {
+    let server: ptr<EacpServer> = server_new(false)
+    server_route(server, "GET", "/", serve)
+    expect server_listen(server, 0)
+    let address: string = text_join(text_join("http://127.0.0.1:", text_int(server_port(server) as i64)), "/")
+    let web: ptr<EacpWebView> = web_new(false)
+    web_on_title(web, on_title)
+    web_on_loaded(web, on_loaded)
+    web_add_script(web, "window.early = 'ran first'", true)
+    web_load_url(web, address)
+    expect pump_until(titled, 20000)
+    expect text_equals(page.title, "Served")
+    expect text_equals(web_title(web), "Served")
+    expect text_equals(web_url(web), address)
+    web_eval(web, "window.early", on_result)
+    expect pump_until(has_result, 20000)
+    expect text_equals(page.result, "\"ran first\"") or text_equals(page.result, "ran first")
+    web_set_zoom(web, 1.5)
+    web_reload(web)
+    expect pump_until(reloaded, 20000)
+    web_free(web)
+    clear_error()
+    web_reload(web)
+    expect !text_equals(last_error(), "")
+}
+
+function at_second() -> bool {
+    return page.loads == 2 and text_equals(page.title, "Second")
+}
+
+function back_at_first() -> bool {
+    return page.loads == 3 and text_equals(page.title, "Served")
+}
+
+function forward_again() -> bool {
+    return page.loads == 4 and text_equals(page.title, "Second")
+}
+
+function serve_second(request: ptr<EacpRequest>, response: ptr<EacpResponse>) -> void {
+    response_set_body(response, "<title>Second</title>", "text/html")
+}
+
+test "a web view goes back and forward" {
+    let server: ptr<EacpServer> = server_new(false)
+    server_route(server, "GET", "/", serve)
+    server_route(server, "GET", "/second", serve_second)
+    expect server_listen(server, 0)
+    let address: string = text_join(text_join("http://127.0.0.1:", text_int(server_port(server) as i64)), "/")
+    let web: ptr<EacpWebView> = web_new(false)
+    web_on_title(web, on_title)
+    web_on_loaded(web, on_loaded)
+    web_load_url(web, address)
+    expect pump_until(titled, 15000)
+    web_load_url(web, text_join(address, "second"))
+    expect pump_until(at_second, 15000)
+    web_back(web)
+    expect pump_until(back_at_first, 15000)
+    web_forward(web)
+    expect pump_until(forward_again, 15000)
+}
+
+test "a page that cannot load says so" {
+    let server: ptr<EacpServer> = server_new(false)
+    expect server_listen(server, 0)
+    let address: string = text_join(text_join("http://127.0.0.1:", text_int(server_port(server) as i64)), "/")
+    server_stop(server)
+    let web: ptr<EacpWebView> = web_new(false)
+    web_on_failed(web, on_failed)
+    web_load_url(web, address)
+    expect pump_until(has_failed, 20000)
+}

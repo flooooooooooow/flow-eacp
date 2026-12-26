@@ -1,0 +1,152 @@
+# Bytes, forms, downloads and the calls that end a connection.
+import eacp.app { live_handles, pump_until, text_contains, text_equals, text_int, text_join }
+import eacp.net { request_add_form_field, request_add_form_file, request_body, request_download, request_free, request_new, request_perform, request_send, request_set_body, request_set_body_bytes, response_body, response_error, response_free, response_read, response_set_body, response_size, response_status, server_free, server_listen, server_new, server_port, server_route, socket_free, socket_open, socket_send_bytes, socket_server_disconnect, socket_server_free, socket_server_listen, socket_server_new, socket_server_port, socket_server_send_bytes }
+import eacp.types { EacpRequest, EacpResponse, EacpServer, EacpSocket, EacpSocketServer }
+
+struct Got {
+    done: bool,
+    status: i32,
+    bytes: i64,
+    text: string,
+    opened: bool,
+    closed: bool
+}
+
+let mut got: Got = Got { done: false, status: -1, bytes: 0 as i64, text: "", opened: false, closed: false }
+let mut words: array<i32, 4> = [0, 0, 0, 0]
+let mut sockets: ptr<EacpSocketServer> = null
+let mut peer: i64 = 0 as i64
+
+function finished() -> bool {
+    return got.done
+}
+
+function is_open() -> bool {
+    return got.opened
+}
+
+function is_closed() -> bool {
+    return got.closed
+}
+
+function on_answer(r: ptr<EacpResponse>) -> void {
+    got.status = response_status(r)
+    got.bytes = response_size(r)
+    got.text = response_body(r)
+    response_read(r, &words[0] as ptr<void>, 16 as i64)
+    got.done = true
+}
+
+function mirror(request: ptr<EacpRequest>, response: ptr<EacpResponse>) -> void {
+    response_set_body(response, request_body(request), "text/plain")
+}
+
+function url_on(scheme: string, port: i32) -> string {
+    return text_join(text_join(text_join(scheme, "://127.0.0.1:"), text_int(port as i64)), "/")
+}
+
+function serving() -> i32 {
+    let server: ptr<EacpServer> = server_new(false)
+    server_route(server, "POST", "/", mirror)
+    server_listen(server, 0)
+    return server_port(server)
+}
+
+function connected(client: i64) -> void {
+    peer = client
+}
+
+function received(client: i64, data: ptr<void>, bytes: i64, binary: bool) -> void {
+    if binary {
+        socket_server_send_bytes(sockets, client, data, bytes)
+    }
+}
+
+function dropped(client: i64) -> void {
+}
+
+function on_opened() -> void {
+    got.opened = true
+}
+
+function on_message(data: ptr<void>, bytes: i64, binary: bool) -> void {
+    let numbers: ptr<i32> = data as ptr<i32>
+    words[0] = numbers[0]
+    words[1] = numbers[1]
+    got.bytes = bytes
+    got.done = binary
+}
+
+function on_closed(code: i32, reason: string) -> void {
+    got.closed = true
+}
+
+function on_failed(why: string) -> void {
+}
+
+test "a body of bytes comes back whole" {
+    let mut body: array<i32, 2> = [0x64636261, 0x68676665]
+    let request: ptr<EacpRequest> = request_new("POST", url_on("http", serving()))
+    request_set_body_bytes(request, &body[0] as ptr<void>, 8 as i64)
+    request_send(request, on_answer)
+    expect pump_until(finished, 8000)
+    expect got.status == 200 and got.bytes == 8
+    expect words[0] == body[0] and words[1] == body[1]
+}
+
+test "a form carries its fields and files" {
+    let request: ptr<EacpRequest> = request_new("POST", url_on("http", serving()))
+    request_add_form_field(request, "colour", "teal")
+    request_add_form_file(request, "manifest", "../flow.toml")
+    request_send(request, on_answer)
+    expect pump_until(finished, 8000)
+    expect got.status == 200
+    expect text_contains(got.text, "name=\"colour\"")
+    expect text_contains(got.text, "teal")
+    expect text_contains(got.text, "name=\"manifest\"")
+}
+
+test "a download lands in its file" {
+    let request: ptr<EacpRequest> = request_new("POST", url_on("http", serving()))
+    request_set_body(request, "kept on disk")
+    request_download(request, "../build/download.txt", on_answer)
+    expect pump_until(finished, 8000)
+    expect got.status == 200
+    let again: ptr<EacpRequest> = request_new("POST", url_on("http", serving()))
+    request_add_form_file(again, "file", "../build/download.txt")
+    got.done = false
+    request_send(again, on_answer)
+    expect pump_until(finished, 8000)
+    expect text_contains(got.text, "kept on disk")
+}
+
+test "a blocking request to nobody returns an answer to free" {
+    let server: ptr<EacpServer> = server_new(false)
+    server_listen(server, 0)
+    let port: i32 = server_port(server)
+    server_free(server)
+    let request: ptr<EacpRequest> = request_new("GET", url_on("http", port))
+    let response: ptr<EacpResponse> = request_perform(request)
+    expect response != null
+    expect response_status(response) == 0
+    expect !text_equals(response_error(response), "")
+    response_free(response)
+    request_free(request)
+    expect live_handles() == 0
+}
+
+test "a socket carries bytes until the server lets go" {
+    sockets = socket_server_new(false, connected, received, dropped)
+    expect socket_server_listen(sockets, 0)
+    let socket: ptr<EacpSocket> = socket_open(url_on("ws", socket_server_port(sockets)), on_opened, on_message, on_closed, on_failed)
+    expect pump_until(is_open, 8000)
+    let mut body: array<i32, 2> = [7, 9]
+    socket_send_bytes(socket, &body[0] as ptr<void>, 8 as i64)
+    expect pump_until(finished, 8000)
+    expect got.bytes == 8 and words[0] == 7 and words[1] == 9
+    socket_server_disconnect(sockets, peer)
+    expect pump_until(is_closed, 8000)
+    socket_free(socket)
+    socket_server_free(sockets)
+    expect live_handles() == 0
+}

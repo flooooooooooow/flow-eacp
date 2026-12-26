@@ -1,0 +1,82 @@
+# Each demo rendered off screen and driven, with a picture kept in build/ for
+# looking at.
+import eacp.types { EACP_KEY_DELETE, EACP_MOD_NONE, EacpComponent, EacpHost }
+import eacp.app { app_quit, app_run, call_after, clear_error, last_error, text_equals }
+import eacp.component { component_add, component_new, component_on_animate, component_set_animating, component_set_bounds }
+import eacp.geometry { hex, point, rect }
+import eacp.graphics { image_save }
+import eacp.window { host_new, host_send_key, host_snapshot, window_new, window_options }
+import demos.counter { Counter, counter_new }
+import demos.gallery { gallery_new }
+import demos.sketch { sketch_count, sketch_new }
+import demos.triangle { triangle_new }
+import tests._ui { colour_at, drag, same_colour }
+
+let mut spinning: ptr<EacpComponent> = null
+let mut frames: i32 = 0
+
+function show(root: ptr<EacpComponent>, w: f32, h: f32) -> ptr<EacpHost> {
+    let host: ptr<EacpHost> = host_new(root, w, h)
+    component_set_bounds(root, rect(0.0, 0.0, w, h))
+    return host
+}
+
+function keep(host: ptr<EacpHost>, path: string) -> bool {
+    return image_save(host_snapshot(host, 2.0), path) and text_equals(last_error(), "")
+}
+
+function finish() -> void {
+    app_quit(0)
+}
+
+function count_frame(seconds: f64) -> bool {
+    frames = frames + 1
+    return true
+}
+
+function run_spinning() -> void {
+    spinning = triangle_new(true)
+    window_new(window_options("Spin", 200, 200), spinning)
+    let clock: ptr<EacpComponent> = component_new()
+    component_add(spinning, clock)
+    component_on_animate(clock, count_frame)
+    component_set_animating(clock, true)
+    call_after(400, finish)
+}
+
+test "counter renders" {
+    let mut state: Counter = Counter { count: 0, root: null, label: null, up: null, down: null }
+    let host: ptr<EacpHost> = show(counter_new(&state), 360.0, 240.0)
+    expect same_colour(colour_at(host, 4, 4), hex(0x1C1E24))
+    expect keep(host, "../build/demo_counter.png")
+}
+
+test "gallery renders" {
+    let host: ptr<EacpHost> = show(gallery_new(), 760.0, 460.0)
+    expect keep(host, "../build/demo_gallery.png")
+}
+
+test "sketch draws a stroke and takes it back" {
+    let host: ptr<EacpHost> = show(sketch_new(), 400.0, 300.0)
+    drag(host, point(50.0, 150.0), point(350.0, 150.0))
+    drag(host, point(60.0, 40.0), point(300.0, 260.0))
+    expect sketch_count() == 2
+    expect !same_colour(colour_at(host, 80, 150), hex(0xF6F3EC))
+    expect keep(host, "../build/demo_sketch.png")
+    host_send_key(host, EACP_KEY_DELETE, "", EACP_MOD_NONE)
+    host_send_key(host, EACP_KEY_DELETE, "", EACP_MOD_NONE)
+    expect sketch_count() == 0
+    expect same_colour(colour_at(host, 80, 150), hex(0xF6F3EC))
+}
+
+test "triangle renders" {
+    let host: ptr<EacpHost> = show(triangle_new(false), 300.0, 300.0)
+    expect keep(host, "../build/demo_triangle.png")
+}
+
+test "a continuous GPU component runs in an app and shuts down clean" {
+    clear_error()
+    expect app_run(run_spinning) == 0
+    expect frames > 5
+    expect text_equals(last_error(), "")
+}

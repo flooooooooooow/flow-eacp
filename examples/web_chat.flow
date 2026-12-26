@@ -1,0 +1,73 @@
+# A chat server and its page in one program. The page is served over HTTP, shown
+# in the window's web view, and talks back over a WebSocket. Open the printed
+# address in a browser to join from a second place.
+import eacp.types { EacpMenuBar, EacpRequest, EacpResponse, EacpServer, EacpSocketServer, EacpWebView, EacpWindow }
+import eacp.app { app_run, log_line, text_free, text_int, text_join }
+import eacp.menu { menu_bar_add, menu_bar_install, menu_bar_new, menu_standard_app, menu_standard_edit }
+import eacp.net { response_set_body, server_listen, server_new, server_port, server_route, socket_server_broadcast, socket_server_listen, socket_server_new, socket_server_port }
+import eacp.web { web_load_url, web_new }
+import eacp.window { window_new_web, window_options }
+
+const PAGE: string = "<!doctype html><title>Chat</title><meta charset='utf-8'>
+<style>body{font:16px system-ui;margin:0;display:flex;flex-direction:column;height:100vh;background:#f6f3ec;color:#222}
+#log{flex:1;overflow:auto;padding:20px}#log p{margin:0 0 8px}form{display:flex;padding:12px;gap:8px}
+input{flex:1;font:inherit;padding:8px 12px;border:1px solid #bbb;border-radius:6px}button{font:inherit;padding:8px 16px}</style>
+<div id='log'></div><form><input placeholder='Message' autofocus><button>Send</button></form>
+<script>
+fetch('/port').then(r => r.text()).then(port => {
+  const socket = new WebSocket('ws://127.0.0.1:' + port);
+  const input = document.querySelector('input');
+  socket.onmessage = e => { const p = document.createElement('p'); p.textContent = e.data; document.querySelector('#log').append(p); p.scrollIntoView(); };
+  document.querySelector('form').onsubmit = e => { e.preventDefault(); if (input.value) socket.send(input.value); input.value = ''; };
+});
+</script>"
+
+let mut web: ptr<EacpServer> = null
+let mut sockets: ptr<EacpSocketServer> = null
+
+function page(request: ptr<EacpRequest>, response: ptr<EacpResponse>) -> void {
+    response_set_body(response, PAGE, "text/html; charset=utf-8")
+}
+
+function port(request: ptr<EacpRequest>, response: ptr<EacpResponse>) -> void {
+    let number: string = text_int(socket_server_port(sockets) as i64)
+    response_set_body(response, number, "text/plain")
+    text_free(number)
+}
+
+function joined(client: i64) -> void {
+    socket_server_broadcast(sockets, "Someone joined.")
+}
+
+function said(client: i64, data: ptr<void>, bytes: i64, binary: bool) -> void {
+    if !binary {
+        socket_server_broadcast(sockets, data as string)
+    }
+}
+
+function left(client: i64) -> void {
+    socket_server_broadcast(sockets, "Someone left.")
+}
+
+function start() -> void {
+    web = server_new(false)
+    server_route(web, "GET", "/", page)
+    server_route(web, "GET", "/port", port)
+    server_listen(web, 0)
+    sockets = socket_server_new(false, joined, said, left)
+    socket_server_listen(sockets, 0)
+
+    let address: string = text_join("http://127.0.0.1:", text_int(server_port(web) as i64))
+    log_line(address)
+    let view: ptr<EacpWebView> = web_new(true)
+    web_load_url(view, address)
+    let window: ptr<EacpWindow> = window_new_web(window_options("Chat", 480, 560), view)
+    let bar: ptr<EacpMenuBar> = menu_bar_new()
+    menu_bar_add(bar, menu_standard_app("Chat"))
+    menu_bar_add(bar, menu_standard_edit())
+    menu_bar_install(bar, window)
+}
+
+function main() -> i32 {
+    return app_run(start)
+}

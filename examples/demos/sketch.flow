@@ -1,0 +1,84 @@
+# Draw with the mouse. Each stroke is a path kept on the GPU. Backspace takes
+# the last one away.
+import eacp.types { EACP_KEY_DELETE, EacpComponent, EacpGraphics, EacpKeyEvent, EacpMouseEvent, EacpPath, EacpPoint, EacpShape }
+import eacp.component { component_local_bounds, component_new, component_on_key_down, component_on_mouse_down, component_on_mouse_drag, component_on_paint, component_repaint, component_set_cursor, component_set_wants_focus, EACP_CURSOR_CROSSHAIR }
+import eacp.geometry { hex }
+import eacp.graphics { EACP_ALIGN_CENTRE, EACP_CAP_ROUND, EACP_JOIN_ROUND, colour_hsv, g_draw_text, g_fill_all, g_fill_shape, g_set_colour, path_clear, path_line_to, path_move_to, path_new, path_quad_to, shape_clear, shape_new, shape_set_stroke }
+
+const MOST: i32 = 256
+
+let mut root: ptr<EacpComponent> = null
+let mut path: ptr<EacpPath> = null
+let mut strokes: array<ptr<EacpShape>, 256> = [null; 256]
+let mut count: i32 = 0
+let mut last: EacpPoint = EacpPoint { x: 0.0, y: 0.0 }
+
+export function sketch_count() -> i32 {
+    return count
+}
+
+function sketch_paint(g: ptr<EacpGraphics>) -> void {
+    g_fill_all(g, hex(0xF6F3EC))
+    if count == 0 {
+        g_set_colour(g, hex(0x8A8478))
+        g_draw_text(g, "Draw here", component_local_bounds(root), EACP_ALIGN_CENTRE)
+    }
+    for i in 0 to count {
+        g_set_colour(g, colour_hsv(((i * 47) % 360) as f32, 0.7, 0.75, 1.0))
+        g_fill_shape(g, strokes[i])
+    }
+}
+
+function restroke() -> void {
+    shape_set_stroke(strokes[count - 1], path, 5.0, EACP_CAP_ROUND, EACP_JOIN_ROUND)
+    component_repaint(root)
+}
+
+function sketch_press(e: ptr<EacpMouseEvent>) -> void {
+    if count == MOST {
+        return
+    }
+    # A shape taken back by Backspace is used again.
+    if strokes[count] == null {
+        strokes[count] = shape_new(root)
+    }
+    count = count + 1
+    last = e.position
+    path_clear(path)
+    path_move_to(path, last)
+    path_line_to(path, EacpPoint { x: last.x + 0.1, y: last.y })
+    restroke()
+}
+
+function sketch_pull(e: ptr<EacpMouseEvent>) -> void {
+    if count == 0 {
+        return
+    }
+    # Through the midpoints, so the line has no corners.
+    let here: EacpPoint = e.position
+    path_quad_to(path, last, EacpPoint { x: (last.x + here.x) * 0.5, y: (last.y + here.y) * 0.5 })
+    last = here
+    restroke()
+}
+
+function sketch_key(k: ptr<EacpKeyEvent>) -> bool {
+    if k.code != EACP_KEY_DELETE or count == 0 {
+        return false
+    }
+    count = count - 1
+    shape_clear(strokes[count])
+    component_repaint(root)
+    return true
+}
+
+export function sketch_new() -> ptr<EacpComponent> {
+    root = component_new()
+    path = path_new()
+    component_on_paint(root, sketch_paint)
+    component_on_mouse_down(root, sketch_press)
+    component_on_mouse_drag(root, sketch_pull)
+    component_on_key_down(root, sketch_key)
+    component_set_wants_focus(root, true)
+    component_set_cursor(root, EACP_CURSOR_CROSSHAIR)
+    return root
+}

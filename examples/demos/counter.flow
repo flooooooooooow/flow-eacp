@@ -1,0 +1,55 @@
+# A label and two buttons over a count kept in a struct.
+import eacp.types { EacpComponent, EacpGraphics, EacpRect }
+import eacp.component { component_add, component_local_bounds, component_new, component_on_paint, component_on_resized, component_set_bounds }
+import eacp.geometry { column, cut_bottom, hex, inset }
+import eacp.graphics { EACP_ALIGN_CENTRE, EACP_FONT_BOLD, g_fill_all }
+import eacp.widgets { button_new, button_on_click, label_new, label_set_align, label_set_font_size, label_set_font_style, widget_set_text }
+import eacp.app { text_free, text_int }
+
+export struct Counter {
+    count: i32,
+    root: ptr<EacpComponent>,
+    label: ptr<EacpComponent>,
+    up: ptr<EacpComponent>,
+    down: ptr<EacpComponent>
+}
+
+function change(state: ptr<Counter>, by: i32) -> void {
+    state.count = state.count + by
+    let words: string = text_int(state.count as i64)
+    widget_set_text(state.label, words)
+    text_free(words)
+}
+
+function counter_paint(g: ptr<EacpGraphics>) -> void {
+    g_fill_all(g, hex(0x1C1E24))
+}
+
+function layout(state: ptr<Counter>) -> void {
+    let mut area: EacpRect = inset(component_local_bounds(state.root), 24.0)
+    let buttons: EacpRect = cut_bottom(&area, 40.0)
+    component_set_bounds(state.label, area)
+    component_set_bounds(state.down, column(buttons, 0, 2, 12.0))
+    component_set_bounds(state.up, column(buttons, 1, 2, 12.0))
+}
+
+export function counter_new(state: ptr<Counter>) -> ptr<EacpComponent> {
+    state.count = 0
+    state.root = component_new()
+    state.label = label_new("0")
+    state.up = button_new("Add")
+    state.down = button_new("Take away")
+
+    label_set_align(state.label, EACP_ALIGN_CENTRE)
+    label_set_font_size(state.label, 64.0)
+    label_set_font_style(state.label, EACP_FONT_BOLD)
+    component_add(state.root, state.label)
+    component_add(state.root, state.down)
+    component_add(state.root, state.up)
+
+    component_on_paint(state.root, counter_paint)
+    button_on_click(state.up, | | -> void { change(state, 1) })
+    button_on_click(state.down, | | -> void { change(state, -1) })
+    component_on_resized(state.root, | | -> void { layout(state) })
+    return state.root
+}

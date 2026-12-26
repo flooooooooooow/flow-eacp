@@ -1,0 +1,67 @@
+# A triangle from a vertex buffer, turned by a uniform.
+import eacp.types { EacpBuffer, EacpComponent, EacpFrame, EacpPipeline, EacpRenderPass, EacpShader, EacpVertexLayout }
+import eacp.app { log_line }
+import eacp.geometry { hex }
+import eacp.gpu { EACP_BUFFER_VERTEX, EACP_VERTEX_FLOAT2, EACP_VERTEX_FLOAT3, frame_begin_pass, gpu_buffer_new, gpu_component_new, gpu_component_on_update, gpu_layout_add, gpu_layout_new, gpu_pipeline_new, gpu_pipeline_options, gpu_shader_error, gpu_shader_is_valid, gpu_shader_new, pass_draw, pass_end, pass_set_pipeline, pass_set_uniforms, pass_set_vertex_buffer }
+
+const SHADER: string = "
+#include <metal_stdlib>
+using namespace metal;
+
+struct VertexIn { float2 position [[attribute(0)]]; float3 colour [[attribute(1)]]; };
+struct VertexOut { float4 position [[position]]; float3 colour; };
+
+vertex VertexOut vertexMain(VertexIn in [[stage_in]], constant float& angle [[buffer(16)]])
+{
+    float c = cos(angle);
+    float s = sin(angle);
+    float2 p = in.position;
+    return { float4(p.x * c - p.y * s, p.x * s + p.y * c, 0.0, 1.0), in.colour };
+}
+
+fragment float4 fragmentMain(VertexOut in [[stage_in]])
+{
+    return float4(in.colour, 1.0);
+}
+"
+
+let mut pipeline: ptr<EacpPipeline> = null
+let mut vertices: ptr<EacpBuffer> = null
+let mut angle: f32 = 0.0
+
+function triangle_render(frame: ptr<EacpFrame>) -> void {
+    let pass: ptr<EacpRenderPass> = frame_begin_pass(frame, hex(0x14161B))
+    pass_set_pipeline(pass, pipeline)
+    pass_set_vertex_buffer(pass, vertices, 0)
+    pass_set_uniforms(pass, &angle as ptr<void>, 4, 0)
+    pass_draw(pass, 3, 0)
+    pass_end(pass)
+}
+
+function triangle_update(time: f64, delta: f64) -> void {
+    angle = angle + (delta as f32)
+}
+
+# Null when the GPU refuses the shader. `spin` turns it every frame.
+export function triangle_new(spin: bool) -> ptr<EacpComponent> {
+    let shader: ptr<EacpShader> = gpu_shader_new(SHADER, "", "", "", "vertexMain", "fragmentMain")
+    if !gpu_shader_is_valid(shader) {
+        log_line(gpu_shader_error(shader))
+        return null
+    }
+
+    # x, y, then red, green, blue.
+    let mut corners: array<f32, 15> = [0.0, 0.7, 1.0, 0.3, 0.3, -0.7, -0.6, 0.3, 1.0, 0.3, 0.7, -0.6, 0.3, 0.3, 1.0]
+    vertices = gpu_buffer_new(&corners[0] as ptr<void>, 60, EACP_BUFFER_VERTEX)
+
+    let layout: ptr<EacpVertexLayout> = gpu_layout_new(20)
+    gpu_layout_add(layout, EACP_VERTEX_FLOAT2, 0)
+    gpu_layout_add(layout, EACP_VERTEX_FLOAT3, 8)
+    pipeline = gpu_pipeline_new(shader, layout, gpu_pipeline_options())
+
+    let component: ptr<EacpComponent> = gpu_component_new(triangle_render)
+    if spin {
+        gpu_component_on_update(component, triangle_update)
+    }
+    return component
+}

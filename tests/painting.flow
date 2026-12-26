@@ -1,0 +1,195 @@
+# The rest of the painter: strokes, clips, gradients, paths and pixels.
+import eacp.app { clear_error, last_error, text_equals }
+import eacp.component { component_add, component_new, component_on_paint, component_on_paint_over, component_set_bounds }
+import eacp.geometry { point, rect, rgb }
+import eacp.graphics { EACP_FONT_REGULAR, colour_brighter, colour_darker, g_clear_gradient, g_clip_bounds, g_clip_rounded_rect, g_clip_shape, g_draw_image_part, g_draw_line, g_draw_rect, g_draw_rounded_rect, g_draw_shadow, g_draw_text_at, g_fill_all, g_fill_rect, g_fill_rounded_rect, g_font_metrics, g_restore, g_save, g_set_colour, g_set_font, g_set_gradient, g_set_letter_spacing, gradient_add_stop, gradient_free, gradient_linear, gradient_radial, image_decode, image_from_rgba, image_pixel, image_read, image_write, path_add_arc, path_add_ellipse, path_add_rect, path_add_rounded_rect, path_bounds, path_cubic_to, path_free, path_move_to, path_new, shape_new, shape_set_fill }
+import eacp.types { EacpColor, EacpComponent, EacpFontMetrics, EacpGradient, EacpGraphics, EacpHost, EacpImage, EacpPath, EacpRect, EacpShape }
+import eacp.window { host_new }
+import tests._ui { colour_at, same_colour }
+
+let mut image: ptr<EacpImage> = null
+let mut gradient: ptr<EacpGradient> = null
+let mut shape: ptr<EacpShape> = null
+let mut metrics: EacpFontMetrics = EacpFontMetrics { ascent: 0.0, descent: 0.0, leading: 0.0, line_height: 0.0 }
+let mut widths: array<f32, 2> = [0.0, 0.0]
+let mut clip: EacpRect = EacpRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+
+function strokes(g: ptr<EacpGraphics>) -> void {
+    g_fill_all(g, rgb(0.0, 0.0, 0.0))
+    g_set_colour(g, rgb(1.0, 0.0, 0.0))
+    g_draw_rect(g, rect(10.0, 10.0, 80.0, 30.0), 4.0)
+    g_draw_rounded_rect(g, rect(10.0, 50.0, 80.0, 30.0), 6.0, 4.0)
+    g_draw_line(g, point(0.0, 95.0), point(100.0, 95.0), 4.0)
+    g_set_colour(g, rgb(0.0, 1.0, 0.0))
+    g_fill_rounded_rect(g, rect(40.0, 20.0, 20.0, 12.0), 3.0)
+}
+
+function clips(g: ptr<EacpGraphics>) -> void {
+    g_fill_all(g, rgb(0.0, 0.0, 0.0))
+    g_set_colour(g, rgb(1.0, 0.0, 0.0))
+    g_save(g)
+    g_clip_rounded_rect(g, rect(0.0, 0.0, 50.0, 50.0), 20.0)
+    clip = g_clip_bounds(g)
+    g_fill_all(g, rgb(1.0, 0.0, 0.0))
+    g_restore(g)
+    g_save(g)
+    g_clip_shape(g, shape)
+    g_fill_rect(g, rect(0.0, 0.0, 100.0, 100.0))
+    g_restore(g)
+}
+
+function gradients(g: ptr<EacpGraphics>) -> void {
+    g_set_gradient(g, gradient)
+    g_fill_rect(g, rect(0.0, 0.0, 100.0, 50.0))
+    g_clear_gradient(g)
+    g_set_colour(g, rgb(0.0, 1.0, 0.0))
+    g_fill_rect(g, rect(0.0, 50.0, 100.0, 50.0))
+}
+
+function text(g: ptr<EacpGraphics>) -> void {
+    g_fill_all(g, rgb(0.0, 0.0, 0.0))
+    g_set_colour(g, rgb(1.0, 1.0, 1.0))
+    g_set_font(g, "Helvetica", 20.0, EACP_FONT_REGULAR, 400)
+    metrics = g_font_metrics(g)
+    widths[0] = g_draw_text_at(g, "mmm", point(5.0, 40.0))
+    g_set_letter_spacing(g, 5.0)
+    widths[1] = g_draw_text_at(g, "mmm", point(5.0, 80.0))
+}
+
+function part(g: ptr<EacpGraphics>) -> void {
+    g_draw_image_part(g, image, rect(1.0, 0.0, 1.0, 1.0), rect(0.0, 0.0, 100.0, 100.0), 1.0)
+}
+
+function shadow(g: ptr<EacpGraphics>) -> void {
+    g_fill_all(g, rgb(1.0, 1.0, 1.0))
+    g_set_colour(g, rgb(0.0, 0.0, 0.0))
+    g_draw_shadow(g, rect(30.0, 30.0, 40.0, 40.0), 4.0, point(0.0, 0.0), 10.0, 0.0)
+}
+
+function over(g: ptr<EacpGraphics>) -> void {
+    g_set_colour(g, rgb(0.0, 0.0, 1.0))
+    g_fill_rect(g, rect(0.0, 0.0, 50.0, 100.0))
+}
+
+function show(root: ptr<EacpComponent>) -> ptr<EacpHost> {
+    component_set_bounds(root, rect(0.0, 0.0, 100.0, 100.0))
+    return host_new(root, 100.0, 100.0)
+}
+
+test "outlines are hollow and lines are solid" {
+    let root: ptr<EacpComponent> = component_new()
+    component_on_paint(root, strokes)
+    let host: ptr<EacpHost> = show(root)
+    expect colour_at(host, 50, 11).r > 0.9
+    expect colour_at(host, 20, 25).r < 0.1
+    expect colour_at(host, 50, 51).r > 0.9
+    expect colour_at(host, 50, 65).r < 0.1
+    expect colour_at(host, 50, 95).r > 0.9
+    expect colour_at(host, 50, 26).g > 0.9
+}
+
+test "clips keep paint inside a rounded rectangle and a shape" {
+    let root: ptr<EacpComponent> = component_new()
+    let path: ptr<EacpPath> = path_new()
+    path_add_ellipse(path, rect(60.0, 60.0, 40.0, 40.0))
+    shape = shape_new(root)
+    shape_set_fill(shape, path, false)
+    component_on_paint(root, clips)
+    let host: ptr<EacpHost> = show(root)
+    expect colour_at(host, 25, 25).r > 0.9
+    expect colour_at(host, 1, 1).r < 0.1
+    expect colour_at(host, 80, 80).r > 0.9
+    expect colour_at(host, 62, 62).r < 0.1
+    expect clip.w == 50.0
+}
+
+test "a gradient runs through its stops until cleared" {
+    gradient = gradient_linear(point(0.0, 0.0), point(100.0, 0.0))
+    gradient_add_stop(gradient, 0.0, rgb(1.0, 0.0, 0.0))
+    gradient_add_stop(gradient, 1.0, rgb(0.0, 0.0, 1.0))
+    let root: ptr<EacpComponent> = component_new()
+    component_on_paint(root, gradients)
+    let host: ptr<EacpHost> = show(root)
+    expect colour_at(host, 3, 25).r > 0.8
+    expect colour_at(host, 96, 25).b > 0.8
+    expect same_colour(colour_at(host, 50, 75), rgb(0.0, 1.0, 0.0))
+    gradient_free(gradient)
+    gradient_free(gradient_radial(point(0.0, 0.0), 5.0))
+}
+
+test "text drawn from a baseline measures itself" {
+    let root: ptr<EacpComponent> = component_new()
+    component_on_paint(root, text)
+    let host: ptr<EacpHost> = show(root)
+    colour_at(host, 0, 0)
+    expect metrics.ascent > 10.0 and metrics.ascent < 25.0
+    expect metrics.line_height > metrics.ascent
+    expect widths[0] > 30.0
+    expect widths[1] > widths[0] + 9.0
+}
+
+test "a shadow falls around its box and leaves it clear" {
+    let root: ptr<EacpComponent> = component_new()
+    component_on_paint(root, shadow)
+    let host: ptr<EacpHost> = show(root)
+    expect colour_at(host, 27, 50).r < 0.9
+    expect colour_at(host, 50, 50).r > 0.99
+    expect colour_at(host, 1, 1).r > 0.99
+}
+
+test "paint over lands on top of the children" {
+    let root: ptr<EacpComponent> = component_new()
+    let child: ptr<EacpComponent> = component_new()
+    component_on_paint(child, strokes)
+    component_add(root, child)
+    component_set_bounds(child, rect(0.0, 0.0, 100.0, 100.0))
+    component_on_paint_over(root, over)
+    let host: ptr<EacpHost> = show(root)
+    expect same_colour(colour_at(host, 20, 95), rgb(0.0, 0.0, 1.0))
+    expect same_colour(colour_at(host, 80, 95), rgb(1.0, 0.0, 0.0))
+}
+
+test "pixels go in, come out and draw in part" {
+    let mut pixels: array<i32, 2> = [0xFF0000FF, 0xFF00FF00]
+    let mut back: array<i32, 2> = [0, 0]
+    image = image_from_rgba(2, 1, &pixels[0] as ptr<void>)
+    expect image_pixel(image, 0, 0).r == 1.0
+    expect image_read(image, &back[0] as ptr<void>, 8 as i64) == 8
+    expect back[0] == pixels[0] and back[1] == pixels[1]
+    expect image_read(image, &back[0] as ptr<void>, 4 as i64) == 0
+    let root: ptr<EacpComponent> = component_new()
+    component_on_paint(root, part)
+    let host: ptr<EacpHost> = show(root)
+    expect same_colour(colour_at(host, 80, 50), rgb(0.0, 1.0, 0.0))
+    pixels[1] = 0xFFFF0000
+    image_write(image, &pixels[0] as ptr<void>, 8 as i64)
+    expect image_pixel(image, 1, 0).b == 1.0
+}
+
+test "bytes that are no image decode to null" {
+    let mut junk: array<i32, 2> = [1, 2]
+    expect image_decode(&junk[0] as ptr<void>, 8 as i64) == null
+}
+
+test "a path knows its bounds" {
+    let path: ptr<EacpPath> = path_new()
+    path_add_rect(path, rect(10.0, 10.0, 20.0, 20.0))
+    path_add_rounded_rect(path, rect(50.0, 40.0, 30.0, 20.0), 4.0)
+    let b: EacpRect = path_bounds(path)
+    expect b.x == 10.0 and b.y == 10.0 and b.w == 70.0 and b.h == 50.0
+    let curve: ptr<EacpPath> = path_new()
+    path_move_to(curve, point(0.0, 0.0))
+    path_cubic_to(curve, point(0.0, 10.0), point(10.0, 10.0), point(10.0, 0.0))
+    path_add_arc(curve, rect(0.0, 0.0, 10.0, 10.0), 0.0, 3.0, true)
+    expect path_bounds(curve).w >= 10.0
+    path_free(curve)
+    clear_error()
+    path_bounds(curve)
+    expect !text_equals(last_error(), "")
+}
+
+test "colours move lighter and darker" {
+    let grey: EacpColor = rgb(0.5, 0.5, 0.5)
+    expect colour_brighter(grey, 0.3).r > 0.5
+    expect colour_darker(grey, 0.3).r < 0.5
+}

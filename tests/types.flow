@@ -1,0 +1,65 @@
+import eacp.types { EacpComponent, EacpRect, EacpStrings }
+import eacp.app { clear_error, free_all, last_error, live_handles, strings_add, strings_count, strings_free, strings_get, strings_new, text_free }
+import eacp.geometry { rect }
+import eacp.window { EacpWindowOptions, window_options }
+import eacp.component { component_bounds, component_free, component_new, component_set_bounds }
+
+extern {
+    function strcmp(a: string, b: string) -> i32
+    function strlen(s: string) -> i64
+}
+
+test "structs cross by value in both directions" {
+    let c: ptr<EacpComponent> = component_new()
+    component_set_bounds(c, rect(1.5, 2.5, 30.0, 40.0))
+    let b: EacpRect = component_bounds(c)
+    expect b.x == 1.5 and b.y == 2.5 and b.w == 30.0 and b.h == 40.0
+    component_free(c)
+}
+
+test "window options carry every default across" {
+    let o: EacpWindowOptions = window_options("Title", 320, 200)
+    expect strcmp(o.title, "Title") == 0
+    expect o.width == 320 and o.height == 200
+    expect o.corner_radius == -1.0
+    expect o.resizable and o.closable and o.miniaturizable and o.primary and o.show_title
+    expect !o.transparent and !o.borderless and !o.always_on_top and !o.focus_root
+}
+
+test "string lists copy what they hold" {
+    let list: ptr<EacpStrings> = strings_new()
+    strings_add(list, "one")
+    strings_add(list, "two")
+    expect strings_count(list) == 2
+    let second: string = strings_get(list, 1)
+    expect strcmp(second, "two") == 0
+    text_free(second)
+    strings_free(list)
+}
+
+test "a freed handle is reported and does nothing" {
+    let c: ptr<EacpComponent> = component_new()
+    expect live_handles() == 1
+    component_free(c)
+    expect live_handles() == 0
+    clear_error()
+    component_set_bounds(c, rect(0.0, 0.0, 1.0, 1.0))
+    expect strlen(last_error()) > 0
+}
+
+test "a handle of the wrong kind is reported" {
+    let list: ptr<EacpStrings> = strings_new()
+    let wrong: ptr<EacpComponent> = list as ptr<EacpComponent>
+    component_set_bounds(wrong, rect(0.0, 0.0, 1.0, 1.0))
+    expect strcmp(last_error(), "eacp_component_set_bounds: the handle was freed or is of another kind") == 0
+    free_all()
+    expect live_handles() == 0
+}
+
+test "an index out of range is reported" {
+    let list: ptr<EacpStrings> = strings_new()
+    clear_error()
+    let nothing: string = strings_get(list, 3)
+    expect strlen(nothing) == 0
+    expect strcmp(last_error(), "eacp_strings_get: the index is out of range") == 0
+}

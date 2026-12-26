@@ -1,0 +1,302 @@
+# The tree, its containers and the pointer callbacks.
+import eacp.app { live_handles, text_equals, text_join }
+import eacp.component { component_add, component_bounds, component_child, component_focus, component_from_root, component_has_focus, component_is_mouse_over, component_is_visible, component_new, component_on_double_click, component_on_hit_test, component_on_mouse_enter, component_on_mouse_exit, component_on_mouse_move, component_on_mouse_up, component_on_paint, component_parent, component_remove, component_set_bounds, component_set_relative, component_set_visible, component_to_back, component_to_front, component_to_root, component_unfocus, gesture_set_enabled, gesture_tap }
+import eacp.geometry { column, point, rect, rgb, row }
+import eacp.graphics { g_fill_all, g_fill_rect, g_set_colour }
+import eacp.types { EACP_GESTURE_ENDED, EACP_KEY_A, EACP_KEY_DELETE, EACP_KEY_ESCAPE, EACP_KEY_RETURN, EACP_MOD_NONE, EacpColor, EacpComponent, EacpGesture, EacpGestureEvent, EacpGraphics, EacpHost, EacpMouseEvent, EacpPoint, EacpRect }
+import eacp.widgets { combo_box_add, combo_box_clear, combo_box_count, combo_box_new, list_box_add_column, list_box_new, list_box_on_double_click, list_box_on_paint_cell, list_box_set_row_height, scroll_panel_new, scroll_panel_position, scroll_panel_set_position, slider_new, slider_on_drag, tab_bar_add, tab_bar_new, tabs_on_change, text_editor_caret, text_editor_new, text_editor_on_escape, text_editor_on_focus, text_editor_on_return, text_editor_redo, text_editor_select, text_editor_select_all, text_editor_selected_text, text_editor_set_password, text_editor_set_read_only, text_editor_undo, viewport_new, viewport_on_moved, viewport_position, viewport_set_content_size, viewport_set_position, widget_text }
+import eacp.window { EACP_MOUSE_MOVE, host_free, host_new, host_send_key, host_send_mouse, host_set_background, host_set_theme_colour, host_set_theme_number, host_theme_colour }
+import tests._ui { click, colour_at, double_click, drag, same_colour }
+
+struct Seen {
+    moves: i32,
+    enters: i32,
+    exits: i32,
+    ups: i32,
+    doubles: i32,
+    chosen: i32,
+    focus: i32,
+    words: string,
+    phase: i32,
+    count: i32,
+    at: EacpPoint,
+    cells: i32,
+    dragging: i32
+}
+
+let mut seen: Seen = Seen { moves: 0, enters: 0, exits: 0, ups: 0, doubles: 0, chosen: -1, focus: 0, words: "", phase: -1, count: 0, at: EacpPoint { x: 0.0, y: 0.0 }, cells: 0, dragging: 0 }
+
+function tree(root: ptr<EacpComponent>) -> ptr<EacpHost> {
+    let host: ptr<EacpHost> = host_new(root, 200.0, 200.0)
+    component_set_bounds(root, rect(0.0, 0.0, 200.0, 200.0))
+    return host
+}
+
+function move_mouse(host: ptr<EacpHost>, x: f32, y: f32) -> void {
+    host_send_mouse(host, EACP_MOUSE_MOVE, point(x, y), point(x, y), point(0.0, 0.0), 0, EACP_MOD_NONE)
+}
+
+function paint_red(g: ptr<EacpGraphics>) -> void {
+    g_fill_all(g, rgb(1.0, 0.0, 0.0))
+}
+
+function paint_green(g: ptr<EacpGraphics>) -> void {
+    g_fill_all(g, rgb(0.0, 1.0, 0.0))
+}
+
+function paint_split(g: ptr<EacpGraphics>) -> void {
+    g_fill_all(g, rgb(1.0, 0.0, 0.0))
+    g_set_colour(g, rgb(0.0, 1.0, 0.0))
+    g_fill_rect(g, rect(0.0, 500.0, 1000.0, 500.0))
+}
+
+function on_move(e: ptr<EacpMouseEvent>) -> void {
+    seen.moves = seen.moves + 1
+}
+
+function on_enter(e: ptr<EacpMouseEvent>) -> void {
+    seen.enters = seen.enters + 1
+}
+
+function on_exit(e: ptr<EacpMouseEvent>) -> void {
+    seen.exits = seen.exits + 1
+}
+
+function on_up(e: ptr<EacpMouseEvent>) -> void {
+    seen.ups = seen.ups + 1
+}
+
+function on_double(e: ptr<EacpMouseEvent>) -> void {
+    seen.doubles = seen.doubles + 1
+}
+
+function on_index(index: i32) -> void {
+    seen.chosen = index
+}
+
+function on_focus(on: bool) -> void {
+    if on {
+        seen.focus = seen.focus * 10 + 1
+    } else {
+        seen.focus = seen.focus * 10 + 2
+    }
+}
+
+function on_words(words: string) -> void {
+    seen.words = text_join(words, "")
+}
+
+function on_gesture(e: ptr<EacpGestureEvent>) -> void {
+    seen.phase = e.phase
+    seen.count = e.count
+}
+
+function on_scrolled(at: EacpPoint) -> void {
+    seen.at = at
+}
+
+function never(at: EacpPoint) -> bool {
+    return false
+}
+
+function three() -> i32 {
+    return 3
+}
+
+function no_row(g: ptr<EacpGraphics>, row: i32, area: EacpRect, selected: bool) -> void {
+}
+
+function paint_cell(g: ptr<EacpGraphics>, row: i32, column: i32, area: EacpRect, selected: bool) -> void {
+    seen.cells = seen.cells + 1
+}
+
+function drag_started() -> void {
+    seen.dragging = seen.dragging * 10 + 1
+}
+
+function drag_ended() -> void {
+    seen.dragging = seen.dragging * 10 + 2
+}
+
+test "children keep an order, a parent and a place" {
+    let root: ptr<EacpComponent> = component_new()
+    let red: ptr<EacpComponent> = component_new()
+    let green: ptr<EacpComponent> = component_new()
+    component_on_paint(red, paint_red)
+    component_on_paint(green, paint_green)
+    let host: ptr<EacpHost> = tree(root)
+    component_add(root, red)
+    component_add(root, green)
+    component_set_bounds(red, rect(50.0, 50.0, 100.0, 100.0))
+    component_set_relative(green, rect(0.25, 0.25, 0.5, 0.5))
+    expect component_bounds(green).x == 50.0 and component_bounds(green).w == 100.0
+    expect component_parent(red) == root
+    expect component_child(root, 0) == red and component_child(root, 2) == null
+    expect same_colour(colour_at(host, 100, 100), rgb(0.0, 1.0, 0.0))
+    component_to_front(red)
+    expect same_colour(colour_at(host, 100, 100), rgb(1.0, 0.0, 0.0))
+    component_to_back(red)
+    expect same_colour(colour_at(host, 100, 100), rgb(0.0, 1.0, 0.0))
+    component_set_visible(green, false)
+    expect !component_is_visible(green)
+    expect same_colour(colour_at(host, 100, 100), rgb(1.0, 0.0, 0.0))
+    expect component_to_root(red, point(5.0, 5.0)).x == 55.0
+    expect component_from_root(red, point(55.0, 60.0)).y == 10.0
+    component_remove(root, red)
+    expect component_parent(red) == null
+}
+
+test "the pointer enters, moves, leaves and double clicks" {
+    let root: ptr<EacpComponent> = component_new()
+    let child: ptr<EacpComponent> = component_new()
+    let host: ptr<EacpHost> = tree(root)
+    component_add(root, child)
+    component_set_bounds(child, rect(50.0, 50.0, 50.0, 50.0))
+    component_on_mouse_move(child, on_move)
+    component_on_mouse_enter(child, on_enter)
+    component_on_mouse_exit(child, on_exit)
+    component_on_mouse_up(child, on_up)
+    component_on_double_click(child, on_double)
+    move_mouse(host, 60.0, 60.0)
+    move_mouse(host, 70.0, 60.0)
+    expect component_is_mouse_over(child)
+    move_mouse(host, 10.0, 10.0)
+    expect !component_is_mouse_over(child)
+    expect seen.enters == 1 and seen.exits == 1 and seen.moves > 0
+    double_click(host, 60.0, 60.0)
+    expect seen.doubles == 1
+    expect seen.ups == 2
+    component_on_hit_test(child, never)
+    click(host, 60.0, 60.0)
+    expect seen.ups == 2
+}
+
+test "a double tap is a gesture and can be turned off" {
+    let root: ptr<EacpComponent> = component_new()
+    let host: ptr<EacpHost> = tree(root)
+    let gesture: ptr<EacpGesture> = gesture_tap(root, 2, on_gesture)
+    click(host, 20.0, 20.0)
+    expect seen.phase == -1
+    double_click(host, 20.0, 20.0)
+    expect seen.phase == EACP_GESTURE_ENDED
+    expect seen.count == 2
+    seen.phase = -1
+    gesture_set_enabled(gesture, false)
+    double_click(host, 120.0, 120.0)
+    expect seen.phase == -1
+}
+
+test "a scroll panel shows the part it is scrolled to" {
+    let content: ptr<EacpComponent> = component_new()
+    component_on_paint(content, paint_split)
+    component_set_bounds(content, rect(0.0, 0.0, 200.0, 1000.0))
+    let panel: ptr<EacpComponent> = scroll_panel_new(content)
+    let host: ptr<EacpHost> = tree(panel)
+    expect same_colour(colour_at(host, 50, 100), rgb(1.0, 0.0, 0.0))
+    scroll_panel_set_position(panel, 700.0)
+    expect scroll_panel_position(panel) == 700.0
+    expect same_colour(colour_at(host, 50, 100), rgb(0.0, 1.0, 0.0))
+    scroll_panel_set_position(panel, 5000.0)
+    expect scroll_panel_position(panel) == 800.0
+}
+
+test "a viewport scrolls both ways and says so" {
+    let content: ptr<EacpComponent> = component_new()
+    component_on_paint(content, paint_split)
+    let view: ptr<EacpComponent> = viewport_new(content)
+    let host: ptr<EacpHost> = tree(view)
+    viewport_set_content_size(view, 1000.0, 1000.0)
+    viewport_on_moved(view, on_scrolled)
+    expect same_colour(colour_at(host, 50, 50), rgb(1.0, 0.0, 0.0))
+    viewport_set_position(view, point(120.0, 600.0))
+    expect viewport_position(view).x == 120.0 and viewport_position(view).y == 600.0
+    expect seen.at.x == 120.0 and seen.at.y == 600.0
+    expect same_colour(colour_at(host, 50, 50), rgb(0.0, 1.0, 0.0))
+}
+
+test "a theme colour set by name reads back and leaves the others" {
+    let root: ptr<EacpComponent> = component_new()
+    let host: ptr<EacpHost> = tree(root)
+    let panel: EacpColor = host_theme_colour(host, "panel")
+    host_set_theme_colour(host, "accent", rgb(1.0, 0.5, 0.0))
+    host_set_theme_number(host, "button.cornerRadius", 0.0)
+    expect same_colour(host_theme_colour(host, "accent"), rgb(1.0, 0.5, 0.0))
+    expect same_colour(host_theme_colour(host, "panel"), panel)
+    host_set_background(host, rgb(0.0, 0.0, 1.0))
+    expect same_colour(colour_at(host, 100, 100), rgb(0.0, 0.0, 1.0))
+    host_free(host)
+    expect live_handles() == 1
+}
+
+test "combo boxes and tabs report changes" {
+    let root: ptr<EacpComponent> = component_new()
+    let host: ptr<EacpHost> = tree(root)
+    let combo: ptr<EacpComponent> = combo_box_new("Pick")
+    combo_box_add(combo, "One")
+    combo_box_add(combo, "Two")
+    expect combo_box_count(combo) == 2
+    combo_box_clear(combo)
+    expect combo_box_count(combo) == 0
+
+    let bar: ptr<EacpComponent> = tab_bar_new()
+    tab_bar_add(bar, "Left")
+    tab_bar_add(bar, "Right")
+    tabs_on_change(bar, on_index)
+    component_add(root, bar)
+    component_set_bounds(bar, rect(0.0, 0.0, 200.0, 30.0))
+    click(host, 150.0, 15.0)
+    expect seen.chosen == 1
+}
+
+test "a list paints its cells and takes a double click" {
+    let list: ptr<EacpComponent> = list_box_new(three, no_row)
+    let host: ptr<EacpHost> = tree(list)
+    list_box_add_column(list, "Name", 100.0)
+    list_box_add_column(list, "Size", 80.0)
+    list_box_on_paint_cell(list, paint_cell)
+    list_box_on_double_click(list, on_index)
+    colour_at(host, 1, 1)
+    expect seen.cells == 6
+    list_box_set_row_height(list, 20.0)
+    double_click(host, 50.0, 30.0)
+    expect seen.chosen >= 0
+}
+
+test "a slider says when a drag starts and ends" {
+    let slider: ptr<EacpComponent> = slider_new(false)
+    let host: ptr<EacpHost> = tree(slider)
+    slider_on_drag(slider, drag_started, drag_ended)
+    drag(host, point(20.0, 100.0), point(150.0, 100.0))
+    expect seen.dragging == 12
+}
+
+test "a text editor selects, masks, redoes and reports" {
+    let editor: ptr<EacpComponent> = text_editor_new("hello world")
+    let host: ptr<EacpHost> = tree(editor)
+    text_editor_on_focus(editor, on_focus)
+    text_editor_on_return(editor, on_words)
+    text_editor_on_escape(editor, drag_started)
+    component_focus(editor)
+    text_editor_select(editor, 0, 5)
+    expect text_equals(text_editor_selected_text(editor), "hello")
+    expect text_editor_caret(editor) == 5
+    host_send_key(host, EACP_KEY_DELETE, "", EACP_MOD_NONE)
+    expect text_equals(widget_text(editor), " world")
+    text_editor_undo(editor)
+    expect text_equals(widget_text(editor), "hello world")
+    text_editor_redo(editor)
+    expect text_equals(widget_text(editor), " world")
+    text_editor_select_all(editor)
+    expect text_equals(text_editor_selected_text(editor), " world")
+    host_send_key(host, EACP_KEY_RETURN, "", EACP_MOD_NONE)
+    expect text_equals(seen.words, " world")
+    host_send_key(host, EACP_KEY_ESCAPE, "", EACP_MOD_NONE)
+    expect seen.dragging == 1
+    text_editor_set_read_only(editor, true)
+    text_editor_set_password(editor, "*")
+    host_send_key(host, EACP_KEY_A, "a", EACP_MOD_NONE)
+    expect text_equals(widget_text(editor), " world")
+    component_unfocus(editor)
+    expect !component_has_focus(editor)
+    expect seen.focus == 12
+}

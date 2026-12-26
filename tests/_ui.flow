@@ -1,0 +1,47 @@
+# Helpers for driving a component tree with no window.
+import eacp.types { EACP_MOD_NONE, EacpColor, EacpHost, EacpImage, EacpPoint }
+import eacp.geometry { point }
+import eacp.window { EACP_MOUSE_DOWN, EACP_MOUSE_DRAG, EACP_MOUSE_UP, host_send_mouse, host_snapshot }
+import eacp.graphics { image_free, image_pixel }
+
+export function click(host: ptr<EacpHost>, x: f32, y: f32) -> void {
+    let p: EacpPoint = point(x, y)
+    host_send_mouse(host, EACP_MOUSE_DOWN, p, p, point(0.0, 0.0), 1, EACP_MOD_NONE)
+    host_send_mouse(host, EACP_MOUSE_UP, p, p, point(0.0, 0.0), 1, EACP_MOD_NONE)
+}
+
+# As the system sends it: a single click, then one that counts two.
+export function double_click(host: ptr<EacpHost>, x: f32, y: f32) -> void {
+    let p: EacpPoint = point(x, y)
+    click(host, x, y)
+    host_send_mouse(host, EACP_MOUSE_DOWN, p, p, point(0.0, 0.0), 2, EACP_MOD_NONE)
+    host_send_mouse(host, EACP_MOUSE_UP, p, p, point(0.0, 0.0), 2, EACP_MOD_NONE)
+}
+
+export function drag(host: ptr<EacpHost>, a: EacpPoint, b: EacpPoint) -> void {
+    let none: EacpPoint = point(0.0, 0.0)
+    host_send_mouse(host, EACP_MOUSE_DOWN, a, a, none, 1, EACP_MOD_NONE)
+    for i in 1 to 11 {
+        let t: f32 = (i as f32) / 10.0
+        let p: EacpPoint = point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+        host_send_mouse(host, EACP_MOUSE_DRAG, p, a, none, 1, EACP_MOD_NONE)
+    }
+    host_send_mouse(host, EACP_MOUSE_UP, b, a, none, 1, EACP_MOD_NONE)
+}
+
+function close_to(a: f32, b: f32) -> bool {
+    let d: f32 = a - b
+    return d < 0.03 and d > -0.03
+}
+
+export function same_colour(a: EacpColor, b: EacpColor) -> bool {
+    return close_to(a.r, b.r) and close_to(a.g, b.g) and close_to(a.b, b.b)
+}
+
+# The colour at a point of the tree, rendered at one pixel to the point.
+export function colour_at(host: ptr<EacpHost>, x: i32, y: i32) -> EacpColor {
+    let image: ptr<EacpImage> = host_snapshot(host, 1.0)
+    let colour: EacpColor = image_pixel(image, x, y)
+    image_free(image)
+    return colour
+}
