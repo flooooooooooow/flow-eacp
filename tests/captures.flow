@@ -1,0 +1,49 @@
+# Lambdas as callbacks: several captures, imported functions, pointer fields
+# and module variables, straight in the body.
+import eacp.types { EacpColor, EacpComponent, EacpGraphics, EacpHost, EacpPoint }
+import eacp.component { component_new, component_on_paint, component_set_bounds }
+import eacp.geometry { point, rect, rgb }
+import eacp.graphics { g_fill_all, g_fill_circle, g_set_colour }
+import eacp.widgets { button_new, button_on_click, widget_set_text }
+import eacp.window { host_new }
+import tests._ui { click, colour_at, same_colour }
+
+struct Tally {
+    total: i32
+}
+
+let mut clicks: i32 = 0
+
+test "a paint lambda captures a colour and a place" {
+    let root: ptr<EacpComponent> = component_new()
+    let ink: EacpColor = rgb(1.0, 0.0, 0.0)
+    let middle: EacpPoint = point(50.0, 50.0)
+    let radius: f32 = 20.0
+    component_on_paint(root, |g: ptr<EacpGraphics>| -> void {
+        g_fill_all(g, rgb(0.0, 0.0, 1.0))
+        g_set_colour(g, ink)
+        g_fill_circle(g, middle, radius)
+    })
+    let host: ptr<EacpHost> = host_new(root, 100.0, 100.0)
+    component_set_bounds(root, rect(0.0, 0.0, 100.0, 100.0))
+    expect same_colour(colour_at(host, 50, 50), ink)
+    expect same_colour(colour_at(host, 5, 5), rgb(0.0, 0.0, 1.0))
+}
+
+test "a click lambda writes through a pointer and to the module" {
+    let button: ptr<EacpComponent> = button_new("Off")
+    let host: ptr<EacpHost> = host_new(button, 100.0, 40.0)
+    component_set_bounds(button, rect(0.0, 0.0, 100.0, 40.0))
+    let mut tally: Tally = Tally { total: 1 }
+    let t: ptr<Tally> = &tally
+    let step: i32 = 5
+    button_on_click(button, | | -> void {
+        t.total = t.total + step
+        clicks = clicks + 1
+        widget_set_text(button, "On")
+    })
+    click(host, 50.0, 20.0)
+    click(host, 50.0, 20.0)
+    expect tally.total == 11
+    expect clicks == 2
+}

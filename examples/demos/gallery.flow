@@ -27,11 +27,11 @@ struct Gallery {
 
 let mut ui: Gallery = Gallery { root: null, logo: null, title: null, name: null, voice: null, sync: null, hold: null, level: null, reading: null, drive: null, mix: null, tabs: null, rows: null, notes: null }
 
-function gallery_paint(g: ptr<EacpGraphics>) -> void {
+function paint(g: ptr<EacpGraphics>) -> void {
     g_fill_all(g, hex(0x1B1D23))
 }
 
-function gallery_show_level(value: f32) -> void {
+function show_level(value: f32) -> void {
     let number: string = text_float((value * 100.0) as f64, 0)
     let words: string = text_join(number, " %")
     widget_set_text(ui.reading, words)
@@ -39,11 +39,11 @@ function gallery_show_level(value: f32) -> void {
     text_free(number)
 }
 
-function gallery_row_count() -> i32 {
+function row_count() -> i32 {
     return 500
 }
 
-function gallery_paint_row(g: ptr<EacpGraphics>, index: i32, area: EacpRect, selected: bool) -> void {
+function paint_row(g: ptr<EacpGraphics>, index: i32, area: EacpRect, selected: bool) -> void {
     if selected {
         g_set_colour(g, hex(0x2A9D8F))
         g_fill_rect(g, area)
@@ -58,7 +58,7 @@ function gallery_paint_row(g: ptr<EacpGraphics>, index: i32, area: EacpRect, sel
     text_free(number)
 }
 
-function gallery_layout() -> void {
+function layout() -> void {
     let mut area: EacpRect = inset(component_local_bounds(ui.root), 24.0)
     let mut head: EacpRect = cut_top(&area, 48.0)
     component_set_bounds(ui.logo, cut_left(&head, 48.0))
@@ -99,7 +99,7 @@ export function gallery_new() -> ptr<EacpComponent> {
     ui.drive = knob_new()
     ui.mix = knob_new()
     ui.tabs = tabs_new()
-    ui.rows = list_box_new(gallery_row_count, gallery_paint_row)
+    ui.rows = list_box_new(row_count, paint_row)
     ui.notes = text_editor_new("Take the lid off the kettle.\nWait.")
 
     label_set_font_size(ui.title, 26.0)
@@ -114,10 +114,10 @@ export function gallery_new() -> ptr<EacpComponent> {
     checkbox_set_checked(ui.sync, true)
     button_set_toggleable(ui.hold, true)
     button_set_on(ui.hold, true)
-    slider_on_change(ui.level, gallery_show_level)
+    slider_on_change(ui.level, show_level)
     slider_set_default(ui.level, 0.5)
     slider_set_value(ui.level, 0.65)
-    gallery_show_level(0.65)
+    show_level(0.65)
     slider_set_value(ui.drive, 0.3)
     slider_set_value(ui.mix, 0.8)
     list_box_set_row_height(ui.rows, 26.0)
@@ -137,7 +137,7 @@ export function gallery_new() -> ptr<EacpComponent> {
     component_add(r, ui.drive)
     component_add(r, ui.mix)
     component_add(r, ui.tabs)
-    component_on_paint(r, gallery_paint)
-    component_on_resized(r, gallery_layout)
+    component_on_paint(r, paint)
+    component_on_resized(r, layout)
     return r
 }

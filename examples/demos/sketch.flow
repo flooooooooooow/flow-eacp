@@ -17,7 +17,7 @@ export function sketch_count() -> i32 {
     return count
 }
 
-function sketch_paint(g: ptr<EacpGraphics>) -> void {
+function paint(g: ptr<EacpGraphics>) -> void {
     g_fill_all(g, hex(0xF6F3EC))
     if count == 0 {
         g_set_colour(g, hex(0x8A8478))
@@ -34,7 +34,7 @@ function restroke() -> void {
     component_repaint(root)
 }
 
-function sketch_press(e: ptr<EacpMouseEvent>) -> void {
+function press(e: ptr<EacpMouseEvent>) -> void {
     if count == MOST {
         return
     }
@@ -50,7 +50,7 @@ function sketch_press(e: ptr<EacpMouseEvent>) -> void {
     restroke()
 }
 
-function sketch_pull(e: ptr<EacpMouseEvent>) -> void {
+function pull(e: ptr<EacpMouseEvent>) -> void {
     if count == 0 {
         return
     }
@@ -61,7 +61,7 @@ function sketch_pull(e: ptr<EacpMouseEvent>) -> void {
     restroke()
 }
 
-function sketch_key(k: ptr<EacpKeyEvent>) -> bool {
+function key(k: ptr<EacpKeyEvent>) -> bool {
     if k.code != EACP_KEY_DELETE or count == 0 {
         return false
     }
@@ -74,10 +74,10 @@ function sketch_key(k: ptr<EacpKeyEvent>) -> bool {
 export function sketch_new() -> ptr<EacpComponent> {
     root = component_new()
     path = path_new()
-    component_on_paint(root, sketch_paint)
-    component_on_mouse_down(root, sketch_press)
-    component_on_mouse_drag(root, sketch_pull)
-    component_on_key_down(root, sketch_key)
+    component_on_paint(root, paint)
+    component_on_mouse_down(root, press)
+    component_on_mouse_drag(root, pull)
+    component_on_key_down(root, key)
     component_set_wants_focus(root, true)
     component_set_cursor(root, EACP_CURSOR_CROSSHAIR)
     return root

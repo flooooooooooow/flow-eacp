@@ -95,20 +95,18 @@ returns. Copy a string you want to keep with `text_join(words, "")`.
 
 ### Callbacks
 
-A callback is a named function or a lambda. flowc has some faults in how lambdas
-capture variables, so keep a lambda to one call of a function in the same file,
-with one captured variable as the first argument:
+A callback is a named function or a lambda. A lambda copies the parameters and
+locals it uses when it is made. Capture a pointer to change something outside it:
 
 ```flow
-button_on_click(up, | | -> void { change(state, 1) })
+button_on_click(up, | | -> void { state.count = state.count + 1 })
 ```
 
-For anything larger, use a named function and keep its state in a module level
-`let mut`.
+Module variables are not copied. A lambda reads and writes them in place.
 
-flowc also puts a program's functions in one C namespace. Two modules that each
-have a `paint` passed as a callback will clash, so give callbacks their own
-names, such as `gallery_paint`.
+This needs a Flow checkout that includes
+[#2141](https://github.com/flooooooooooow/flow/pull/2141), merged on 26 December
+2026. Earlier compilers reject some lambdas and miscompile others.
 
 ### Shaders
 

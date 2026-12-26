@@ -21,10 +21,6 @@ function change(state: ptr<Counter>, by: i32) -> void {
     text_free(words)
 }
 
-function counter_paint(g: ptr<EacpGraphics>) -> void {
-    g_fill_all(g, hex(0x1C1E24))
-}
-
 function layout(state: ptr<Counter>) -> void {
     let mut area: EacpRect = inset(component_local_bounds(state.root), 24.0)
     let buttons: EacpRect = cut_bottom(&area, 40.0)
@@ -47,7 +43,7 @@ export function counter_new(state: ptr<Counter>) -> ptr<EacpComponent> {
     component_add(state.root, state.down)
     component_add(state.root, state.up)
 
-    component_on_paint(state.root, counter_paint)
+    component_on_paint(state.root, |g: ptr<EacpGraphics>| -> void { g_fill_all(g, hex(0x1C1E24)) })
     button_on_click(state.up, | | -> void { change(state, 1) })
     button_on_click(state.down, | | -> void { change(state, -1) })
     component_on_resized(state.root, | | -> void { layout(state) })

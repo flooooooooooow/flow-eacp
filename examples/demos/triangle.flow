@@ -29,7 +29,7 @@ let mut pipeline: ptr<EacpPipeline> = null
 let mut vertices: ptr<EacpBuffer> = null
 let mut angle: f32 = 0.0
 
-function triangle_render(frame: ptr<EacpFrame>) -> void {
+function render(frame: ptr<EacpFrame>) -> void {
     let pass: ptr<EacpRenderPass> = frame_begin_pass(frame, hex(0x14161B))
     pass_set_pipeline(pass, pipeline)
     pass_set_vertex_buffer(pass, vertices, 0)
@@ -38,7 +38,7 @@ function triangle_render(frame: ptr<EacpFrame>) -> void {
     pass_end(pass)
 }
 
-function triangle_update(time: f64, delta: f64) -> void {
+function update(time: f64, delta: f64) -> void {
     angle = angle + (delta as f32)
 }
 
@@ -59,9 +59,9 @@ export function triangle_new(spin: bool) -> ptr<EacpComponent> {
     gpu_layout_add(layout, EACP_VERTEX_FLOAT3, 8)
     pipeline = gpu_pipeline_new(shader, layout, gpu_pipeline_options())
 
-    let component: ptr<EacpComponent> = gpu_component_new(triangle_render)
+    let component: ptr<EacpComponent> = gpu_component_new(render)
     if spin {
-        gpu_component_on_update(component, triangle_update)
+        gpu_component_on_update(component, update)
     }
     return component
 }
