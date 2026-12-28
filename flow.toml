@@ -5,6 +5,9 @@ description = "Flow bindings for eacp: windows, widgets, 2D drawing, GPU, HTTP a
 license = "MIT"
 entry = "examples/counter.flow"
 
+[toolchain]
+flow = "2.0.0"
+
 [paths]
 eacp = "src/eacp"
 demos = "examples/demos"
